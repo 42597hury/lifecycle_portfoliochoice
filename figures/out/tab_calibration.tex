@@ -1,0 +1,120 @@
+% Economic parameters table for the lifecycle portfolio-choice model.
+% Source: configs/_canonical.py, lifecycle/model.py, docs/DESIGN.md, docs/LABOUR.md.
+% Three tables: main calibration (Panels A-D), federal income-tax brackets,
+% and Social Security PIA bend points. Input via \input{tab_calibration.tex}.
+
+\begin{table}[!htbp]
+\centering
+\small
+\setlength{\tabcolsep}{14pt}
+\renewcommand{\arraystretch}{1.30}
+\caption{Economic Calibration}
+\label{tab:calibration_main}
+\newsavebox{\calibbox}
+\sbox{\calibbox}{%
+\begin{tabular}{l c r}
+\toprule
+\specialrule{\heavyrulewidth}{1.5pt}{2pt}
+Parameter & Symbol & Value \\
+\midrule
+\multicolumn{3}{l}{\textit{Panel A. Preferences and lifecycle}} \\
+\addlinespace[2pt]
+Risk aversion (CRRA)             & $\gamma$         & $5.0$ \\
+Discount factor                  & $\beta$          & $0.96$ \\
+Bequest horizon                  & $\bar{b}$        & $10$ years \\
+Bequest luxury shift             & $\delta$         & $0.0$ \\
+Start age                        & --               & $22$ \\
+Retirement age                   & --               & $67$ \\
+Terminal age                     & --               & $99$ \\
+\midrule
+\multicolumn{3}{l}{\textit{Panel B. Deterministic age-earnings profile} $g_t = b_0 + b_1\,t + b_2\,t^2/10 + b_3\,t^3/100$} \\
+\addlinespace[2pt]
+Intercept                        & $b_0$            & $-6.142$ \\
+Linear                           & $b_1$            & $+0.3040$ \\
+Quadratic                        & $b_2$            & $-0.051$ \\
+Cubic                            & $b_3$            & $+0.002586$ \\
+\midrule
+\multicolumn{3}{l}{\textit{Panel C. Persistent income shock } $z_{t+1} = \rho z_t + \eta_{t+1},\ \eta \sim p_z\,\mathcal{N}(\mu_{\eta 1},\sigma_{\eta 1}^2) + (1-p_z)\,\mathcal{N}(\mu_{\eta 2},\sigma_{\eta 2}^2)$} \\
+\addlinespace[2pt]
+Persistence                      & $\rho$           & $0.991$ \\
+Mixture weight                   & $p_z$            & $0.176$ \\
+Component 1 mean                 & $\mu_{\eta 1}$   & $-0.524$ \\
+Component 1 std                  & $\sigma_{\eta 1}$& $\phantom{-}0.113$ \\
+Component 2 mean (derived)       & $\mu_{\eta 2}$   & $\phantom{-}0.112$ \\
+Component 2 std                  & $\sigma_{\eta 2}$& $\phantom{-}0.046$ \\
+\midrule
+\multicolumn{3}{l}{\textit{Panel D. Transitory income shock } $\varepsilon \sim p_\varepsilon\,\mathcal{N}(\mu_{\varepsilon 1},\sigma_{\varepsilon 1}^2) + (1-p_\varepsilon)\,\mathcal{N}(\mu_{\varepsilon 2},\sigma_{\varepsilon 2}^2)$} \\
+\addlinespace[2pt]
+Mixture weight                   & $p_\varepsilon$            & $0.044$ \\
+Component 1 mean                 & $\mu_{\varepsilon 1}$      & $+0.134$ \\
+Component 1 std                  & $\sigma_{\varepsilon 1}$   & $\phantom{-}0.762$ \\
+Component 2 mean (derived)       & $\mu_{\varepsilon 2}$      & $-0.0062$ \\
+Component 2 std                  & $\sigma_{\varepsilon 2}$   & $\phantom{-}0.055$ \\
+\midrule
+\multicolumn{3}{l}{\textit{Panel E. Payroll tax and Social Security AIME cap}} \\
+\addlinespace[2pt]
+Payroll-tax rate (OASI)          & $\tau_{\text{SS}}$ & $10.6\%$ \\
+Payroll-tax / AIME cap           & $\bar{y}_{\text{cap}}$ & $2.5 \cdot \bar{L}$ \\
+\bottomrule
+\end{tabular}%
+}
+\usebox{\calibbox}
+\par\vspace{4pt}
+\parbox{\wd\calibbox}{\footnotesize \textit{Notes:} All income quantities are in model units where the Social Security Average Wage Index equals one ($\bar{L} = 1$). The Component 2 means $\mu_{\eta 2}$ and $\mu_{\varepsilon 2}$ are pinned by the zero-mean restriction $\mu_{\cdot 2} = -\tfrac{p}{1-p}\,\mu_{\cdot 1}$ and computed in \texttt{build\_model()} rather than treated as free parameters. Sources: preferences and bequest specification follow Catherine (2025); the deterministic age profile, persistent and transitory mixture-normal innovations follow Guvenen et al.~(2022); the payroll tax matches the OASI portion of FICA. Bequest luxury shift $\delta$ is set to zero by the canonical solver override; see \texttt{configs/\_canonical.py}.}
+\end{table}
+
+
+\begin{table}[!htbp]
+\centering
+\small
+\setlength{\tabcolsep}{14pt}
+\renewcommand{\arraystretch}{1.30}
+\caption{Federal Income Tax Brackets (TCJA 2019, Single Filer)}
+\label{tab:calibration_tax}
+\newsavebox{\taxbox}
+\sbox{\taxbox}{%
+\begin{tabular}{r r r}
+\toprule
+\specialrule{\heavyrulewidth}{1.5pt}{2pt}
+Lower bound & Upper bound & Marginal rate \\
+\midrule
+$0.00$ & $0.18$ & $10\%$ \\
+$0.18$ & $0.72$ & $12\%$ \\
+$0.72$ & $1.54$ & $22\%$ \\
+$1.54$ & $2.94$ & $24\%$ \\
+$2.94$ & $3.73$ & $32\%$ \\
+$3.73$ & $9.32$ & $35\%$ \\
+$9.32$ & --     & $37\%$ \\
+\bottomrule
+\end{tabular}%
+}
+\usebox{\taxbox}
+\par\vspace{4pt}
+\parbox{\wd\taxbox}{\footnotesize \textit{Notes:} Bracket bounds are expressed in units of the Social Security Average Wage Index $\bar{L}$. The schedule is applied to taxable income, defined as gross labour income net of the payroll tax. Pension income in retirement is taxed under the same schedule but is exempt from the payroll tax. Source: 2019 TCJA single-filer schedule.}
+\end{table}
+
+
+\begin{table}[!htbp]
+\centering
+\small
+\setlength{\tabcolsep}{14pt}
+\renewcommand{\arraystretch}{1.30}
+\caption{Social Security Primary Insurance Amount (PIA) Schedule}
+\label{tab:calibration_pia}
+\newsavebox{\piabox}
+\sbox{\piabox}{%
+\begin{tabular}{l c r}
+\toprule
+\specialrule{\heavyrulewidth}{1.5pt}{2pt}
+Bracket & AIME range & Replacement rate \\
+\midrule
+1 & $\mathrm{AIME} \leq 0.21$               & $90\%$ \\
+2 & $0.21 < \mathrm{AIME} \leq 1.25$        & $32\%$ \\
+3 & $\mathrm{AIME} > 1.25$                  & $15\%$ \\
+\bottomrule
+\end{tabular}%
+}
+\usebox{\piabox}
+\par\vspace{4pt}
+\parbox{\wd\piabox}{\footnotesize \textit{Notes:} Average Indexed Monthly Earnings (AIME) approximated as $\mathrm{AIME}(z) = \min\bigl(\exp(z)\cdot \overline{\exp(g_t)},\ 2.5\bigr)$, with the average taken over working ages and the cap matching the payroll-tax / taxable maximum. The PIA piecewise schedule applies bend points $b_1 = 0.21$ and $b_2 = 1.25$ with replacement rates $r_1 = 0.90$, $r_2 = 0.32$, $r_3 = 0.15$. The gross PIA is taxed under the same progressive schedule as labour income (Table~\ref{tab:calibration_tax}) but is exempt from payroll tax. Source: Catherine (2025), eqs.~(17)--(20).}
+\end{table}

@@ -1,0 +1,84 @@
+\begin{table}[!t]
+\vspace*{-1.5cm}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{0.85}
+\caption{VAR(1) Estimates for System 1 (state = $y_1$) by Term Premium Intensity ($\lambda$)}
+\label{tab:var_estimates_system1}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}} lccccc c}
+\toprule
+\specialrule{\heavyrulewidth}{1.5pt}{2pt}
+ & \multicolumn{5}{c}{Predictor variables} & \\
+\cmidrule(lr){2-6}
+ & cape$_{\mathrm{t}}$ & spr$_{\mathrm{t}}$ & y1$_{\mathrm{t}}$ & xr$_{\mathrm{t}}$ & xb$_{\mathrm{t}}$ & $R^2$ \\
+\midrule
+\multicolumn{7}{c}{\textbf{Panel: $\lambda = 0$}} \\
+\midrule
+cape$_{\mathrm{t+1}}$ & -- & -- & -- & -- & -- & -- \\[-2pt]
+ &  &  &  &  &  &  \\[3pt]
+spr$_{\mathrm{t+1}}$ & -- & -- & -- & -- & -- & -- \\[-2pt]
+ &  &  &  &  &  &  \\[3pt]
+y1$_{\mathrm{t+1}}$ & -- & -- & $\phantom{-}0.797$$^{\ast}$ & -- & -- & $0.628$ \\[-2pt]
+ &  &  & $[0.521,\,0.776]$ &  &  &  \\[3pt]
+xr$_{\mathrm{t+1}}$ & -- & -- & $-1.193$\phantom{$^{\ast}$} & -- & -- & $0.032$ \\[-2pt]
+ &  &  & $[-2.204,\,0.044]$ &  &  &  \\[3pt]
+xb$_{\mathrm{t+1}}$ & -- & -- & -- & -- & -- & -- \\[-2pt]
+ &  &  &  &  &  &  \\[3pt]
+\addlinespace[2pt]
+\multicolumn{7}{l}{$\max\,|\mathrm{eig}(\Phi)| = 0.797$} \\
+\cmidrule(lr){1-7}
+\multicolumn{7}{l}{Residual correlations} \\
+cape & -- &  &  &  &  & \\
+spr & -- & -- &  &  &  & \\
+y1 & -- & -- & $\phantom{-}1.00$ &  &  & \\
+xr & -- & -- & $\phantom{-}0.13$ & $\phantom{-}1.00$ &  & \\
+xb & -- & -- & $-0.91$ & $-0.06$ & $\phantom{-}1.00$ & \\
+\midrule
+\multicolumn{7}{c}{\textbf{Panel: $\lambda = 0.5$}} \\
+\midrule
+cape$_{\mathrm{t+1}}$ & -- & -- & -- & -- & -- & -- \\[-2pt]
+ &  &  &  &  &  &  \\[3pt]
+spr$_{\mathrm{t+1}}$ & -- & -- & -- & -- & -- & -- \\[-2pt]
+ &  &  &  &  &  &  \\[3pt]
+y1$_{\mathrm{t+1}}$ & -- & -- & $\phantom{-}0.797$$^{\ast}$ & -- & -- & $0.628$ \\[-2pt]
+ &  &  & $[0.521,\,0.776]$ &  &  &  \\[3pt]
+xr$_{\mathrm{t+1}}$ & -- & -- & $-1.193$\phantom{$^{\ast}$} & -- & -- & $0.032$ \\[-2pt]
+ &  &  & $[-2.204,\,0.044]$ &  &  &  \\[3pt]
+xb$_{\mathrm{t+1}}$ & -- & -- & $-0.022$\phantom{$^{\ast}$} & -- & -- & $0.000$ \\[-2pt]
+ &  &  & $[-0.341,\,0.086]$ &  &  &  \\[3pt]
+\addlinespace[2pt]
+\multicolumn{7}{l}{$\max\,|\mathrm{eig}(\Phi)| = 0.797$} \\
+\cmidrule(lr){1-7}
+\multicolumn{7}{l}{Residual correlations} \\
+cape & -- &  &  &  &  & \\
+spr & -- & -- &  &  &  & \\
+y1 & -- & -- & $\phantom{-}1.00$ &  &  & \\
+xr & -- & -- & $\phantom{-}0.13$ & $\phantom{-}1.00$ &  & \\
+xb & -- & -- & $-0.71$ & $\phantom{-}0.01$ & $\phantom{-}1.00$ & \\
+\midrule
+\multicolumn{7}{c}{\textbf{Panel: $\lambda = 1$}} \\
+\midrule
+cape$_{\mathrm{t+1}}$ & -- & -- & -- & -- & -- & -- \\[-2pt]
+ &  &  &  &  &  &  \\[3pt]
+spr$_{\mathrm{t+1}}$ & -- & -- & -- & -- & -- & -- \\[-2pt]
+ &  &  &  &  &  &  \\[3pt]
+y1$_{\mathrm{t+1}}$ & -- & -- & $\phantom{-}0.797$$^{\ast}$ & -- & -- & $0.628$ \\[-2pt]
+ &  &  & $[0.521,\,0.776]$ &  &  &  \\[3pt]
+xr$_{\mathrm{t+1}}$ & -- & -- & $-1.193$\phantom{$^{\ast}$} & -- & -- & $0.032$ \\[-2pt]
+ &  &  & $[-2.204,\,0.044]$ &  &  &  \\[3pt]
+xb$_{\mathrm{t+1}}$ & -- & -- & $-0.144$\phantom{$^{\ast}$} & -- & -- & $0.004$ \\[-2pt]
+ &  &  & $[-0.404,\,0.214]$ &  &  &  \\[3pt]
+\addlinespace[2pt]
+\multicolumn{7}{l}{$\max\,|\mathrm{eig}(\Phi)| = 0.797$} \\
+\cmidrule(lr){1-7}
+\multicolumn{7}{l}{Residual correlations} \\
+cape & -- &  &  &  &  & \\
+spr & -- & -- &  &  &  & \\
+y1 & -- & -- & $\phantom{-}1.00$ &  &  & \\
+xr & -- & -- & $\phantom{-}0.13$ & $\phantom{-}1.00$ &  & \\
+xb & -- & -- & $-0.46$ & $\phantom{-}0.07$ & $\phantom{-}1.00$ & \\
+\bottomrule
+\end{tabular*}
+\par\vspace{4pt}\noindent\parbox{\textwidth}{\footnotesize \textit{Notes:} Point estimates with 90\% bootstrap percentile interval $[p_{05},\,p_{95}]$ in square brackets. Stationary block bootstrap (Politis and Romano 1994) of the annual primitive panel, mean block length 8, paired across $\lambda$. $B = 1000$ draws under the headline (conditional AR(1)) specification. Estimation sample: 1920--2011 ($T = 92$). $^{\ast}$ marks coefficients whose 90\% interval excludes zero on the same side as the point estimate. $\max\,|\mathrm{eig}(\Phi)|$ is the largest absolute eigenvalue of $\Phi$; stationarity requires $< 1$. Dashed entries (--) are zero by restriction: lagged-return columns are excluded from every equation; at $\lambda = 0$ the xb equation is restricted to zero by EH-coherence ($\mathbb{E}_t[\mathrm{xb}_{t+1}] = 0$ in population). For state-block persistence coefficients, the bootstrap percentile interval may lie below the point estimate due to the documented block-boundary attenuation of stationary block bootstrap on persistent series (Politis and Romano 1994); the interval is the sampling-uncertainty band around the production OLS point, not a Gaussian-style confidence interval centred on the bootstrap mean.}
+\end{table}

@@ -24,8 +24,8 @@ n_age        = 78      (terminal_age - start_age + 1)
 `ages[t]` converts any index back to calendar age.
 
 **Working vs retirement:**
-- Working phase: `t = 0..44`  (age 22..66), solver calls `solve_working_age_step_quad`
-- Retirement phase: `t = 45..76` (age 67..98), solver calls `solve_retirement_step_quad`
+- Working phase: `t = 0..44`  (age 22..66), solver calls `_solve_working_at_cell` (via `working_kernel`)
+- Retirement phase: `t = 45..76` (age 67..98), solver calls `_solve_retirement_at_cell` (via `retirement_kernel`)
 - Terminal: `t = 77` (age 99), solver calls `solve_terminal_age`
 
 The solver backward loop is `for t in reversed(range(n_age - 1))`, i.e. t = 76
@@ -108,13 +108,13 @@ START OF PERIOD t+1
 
 ```
 Age 66 (t=44):  Last WORKING period.
-  - Solver: solve_working_age_step_quad
+  - Solver: `_solve_working_at_cell` via `boundary_kernel` (uses pension_next)
   - z transitions one final time: z_{67} = ρ·z_{66} + η
   - Y_{67} = disposable_income(exp(f(67) + z_{67} + ε))   ← last paycheck
   - x_{67} = a_{66} · R_port + Y_{67}
 
 Age 67 (t=45):  First RETIREMENT period.
-  - Solver: solve_retirement_step_quad
+  - Solver: `_solve_retirement_at_cell` via `retirement_kernel`
   - z is frozen at z_{67} for the rest of life
   - Agent consumes and invests from x_{67}
   - Y_{68} = pension_after_tax(z_{67})   ← first pension payment
@@ -178,7 +178,7 @@ sanity-checking.
 | `cape` | State | Log level (= -log(CAPE)) | -2.73 |
 | `spr` | State | Real log-yield spread | 0.0072 (= 0.72%) |
 | `y_1` | State | Annual real log return | 0.0202 (= 2.02%) |
-| `xr` | Return | Annual log excess return | 0.0518 (= 5.18%) |
+| `xr` | Return | Annual log excess return | 0.04826 (= 4.826%) |
 | `xb` | Return | Annual log excess return | 0.0061 (= 0.61%) |
 
 **Key distinctions:**
@@ -234,12 +234,14 @@ year `t` using December `t-1` information. The VAR is estimated directly at
 - Return variables `(xr_{t+1}, xb_{t+1})` are flows realized from January t to
   January t+1:
   - `log_R_bill,t+1 = y_1_t`
-  - `xr_{t+1} = log((P_{t+1}+D_{t+1})/P_t) - y_1_nom,t`
+  - `xr_{t+1} = log((P_{t+1}+D_{t+1})/P_t) - pi_realized_{t+1} - y_1,t`
+    where `pi_realized_{t+1} = pi_info[t+1]` is Dec(t-1)-to-Dec(t) log inflation,
+    and `y_1,t` is the ex-ante real bill log yield (NOT the nominal bill)
   - `xb_{t+1}` is the CLM constant-duration return on the constructed 10-year
     real yield minus `y_1_t`
 
 **CCV constrained estimation:** Pins `z̄ = sample_mean` exactly, ensuring
-the Rouwenhorst grid is centered on the unconditional mean. Only lagged STATE
+the Cholesky state grid is centered on the unconditional mean. Only lagged STATE
 variables enter each equation (Φ_12 = 0, Φ_22 = 0 by restriction).
 
 ---
@@ -267,7 +269,7 @@ There is no sub-annual time step anywhere in the model.
 | CAPE link | `M[xr, cape] = -0.94`: stock returns covary strongly with valuation-state innovations |
 | Spread sign | `spr = y_10_real - y_1` is usually positive |
 | cape sign | `cape = -log(CAPE) < 0` always (CAPE > 1 historically). More negative = more expensive market. |
-| Utility | `u(c) = c^{1−γ}/(1−γ)` is NEGATIVE for γ > 1 (= 3). This is standard and correct. |
+| Utility | `u(c) = c^{1−γ}/(1−γ)` is NEGATIVE for γ > 1 (= 5). This is standard and correct. |
 | Bequest weight | `b̄ = 10` enters multiplicatively. Higher b̄ = stronger bequest motive. |
 
 ---
@@ -277,7 +279,7 @@ There is no sub-annual time step anywhere in the model.
 | Aspect | Solver | Simulation |
 |--------|--------|------------|
 | z representation | Discrete grid `z_grid[i_z]` | Continuous float64 |
-| z transitions | Judd-mixture quadrature over η, interpolate policies at off-grid z' | Draw continuous η from mixture, clamp z' to grid bounds |
+| z transitions | Judd-mixture quadrature over η, interpolate policies at off-grid z' | Draw continuous η from mixture; z' is continuous (not clamped), but `_bracket_uniform` clamps the lookup index to grid bounds (flat extrapolation at edges) |
 | Income computation | On-the-fly `scalar_disposable_income(exp(f + ρz + η + ε))` | Same: direct from continuous z |
 | Pension computation | Table lookup `pension_table[t, i_z]` | Direct from continuous z: `_scalar_pension_after_tax(z, avg_det)` |
 | Policy lookup | Direct indexing by `i_z` | Linear interpolation between bracketing z-grid points |

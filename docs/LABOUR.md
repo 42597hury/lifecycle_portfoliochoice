@@ -76,9 +76,9 @@ f(age) = b0 + b1*age + b2*age^2/10 + b3*age^3/100
 b0 = -6.142,  b1 = 0.3040,  b2 = -0.051,  b3 = 0.002586
 ```
 
-Hump-shaped: starts low at 22, peaks around 50-55, slight decline toward 67.
+Hump-shaped: starts low at 22, peaks around age 46, slight decline toward 67.
 `exp(f(age))` gives the level in model units for the median worker (z=0).
-Career average: `avg_det = mean(exp(f(age))) over ages 22-66 ~ 0.507`.
+Career average: `avg_det = mean(exp(f(age))) over ages 22-66 ~ 0.5069`.
 
 ### 1.2 Persistent component z
 
@@ -122,7 +122,7 @@ Washes out period-to-period. Does not affect pension.
 
 Applied identically to working income and pension benefits.
 Implementation: `disposable_income_working()` at
-[model.py:285](model.py#L285).
+[model.py:421](model.py#L421).
 
 ### 2.1 Payroll tax
 
@@ -164,13 +164,8 @@ Verified against real 2019 brackets to within 1-2% (see TODO.md item 7).
 
 ### 2.3 Effective tax rate examples
 
-| Gross income (model) | Gross ($) | Payroll | Income tax | Net | Effective rate |
-|----------------------|-----------|---------|------------|-----|----------------|
-| 0.507 (median)       | $27,430   | 0.054   | 0.037      | 0.416 | 18.0%        |
-| 1.0                  | $54,100   | 0.106   | 0.089      | 0.805 | 19.5%        |
-| 2.5 (cap)            | $135,250  | 0.265   | 0.399      | 1.836 | 26.6%        |
-
-*(These are approximate -- verify numerically in validation.)*
+*(Removed: prior table entries did not match the implemented schedule;
+ verify numerically in validation.)*
 
 ---
 
@@ -180,7 +175,7 @@ PIA formula (bend points, replacement rates): Catherine (2025, Section 3.4, eqs.
 AIME computation: **our approximation**, deviating from Catherine who tracks
 cumulative career earnings as an explicit state variable.
 Implementation: `compute_pension_after_tax()` at
-[model.py:349](model.py#L349).
+[model.py:447](model.py#L447).
 
 ### 3.1 AIME approximation
 
@@ -191,7 +186,7 @@ persistent state z at retirement:
 ```
 AIME(z) = min(exp(z) * avg_det, 2.5)
 
-avg_det = mean(exp(f(age))) over ages 22-66 ~ 0.507
+avg_det = mean(exp(f(age))) over ages 22-66 ~ 0.5069
 ```
 
 **Why this works:**
@@ -230,8 +225,8 @@ a separate partial-taxation rule -- but maintains consistency.
 
 - Last z transition: age 66 -> 67
 - z freezes at age 67 (retirement)
-- Last labour income received: at age 67 (final paycheck)
-- First pension payment: at age 68
+- Last labour income received: at age 66 (final paycheck)
+- First pension payment: at age 67
 - Pension is constant in model units for all remaining years
 
 ### 3.5 Pension schedule (n_z = 11 grid)
@@ -249,7 +244,7 @@ a separate partial-taxation rule -- but maintains consistency.
 ### 4.1 z-grid
 
 `discretize_income_ar1_mixture()` at
-[discretization.py:283](discretization.py#L283).
+[discretization.py:294](discretization.py#L294).
 
 ```
 std_z = sqrt(var_eta / (1 - rho^2))
@@ -266,9 +261,9 @@ by the solver or simulation -- retained for diagnostics only.
 ### 4.2 Judd-mixture quadrature for eta (persistent innovation)
 
 `get_eta_quadrature_mixture()` at
-[discretization.py:421](discretization.py#L421); private helper
+[discretization.py:440](discretization.py#L440); private helper
 `_judd_mixture_quadrature()` at
-[discretization.py:338](discretization.py#L338).
+[discretization.py:357](discretization.py#L357).
 
 Instead of `Pi_z`, the solver integrates over `z'` via a Judd (1998)
 quadrature built directly on the mixture density. Three steps:
@@ -299,7 +294,7 @@ half the nodes for the marginal and a quarter for the joint
 ### 4.3 Judd-mixture quadrature for eps (transitory shock)
 
 `get_eps_quadrature_corrected()` at
-[discretization.py:395](discretization.py#L395). Identical construction
+[discretization.py:414](discretization.py#L414). Identical construction
 to §4.2, applied to the eps mixture. `n_eps = disc_config.n_eps_nodes`
 total nodes; polynomial exactness `2n_eps - 1` against the eps mixture.
 
@@ -310,7 +305,7 @@ does **not** imply integrand accuracy on `E[exp(-γ·ε)]` for γ ≥ 5; see
 ### 4.4 Precomputed income table
 
 `_precompute_working_income()` at
-[precompute.py:320](precompute.py#L320).
+[precompute.py:587](precompute.py#L587).
 
 ```python
 y_gross = exp(log_det_profile[t] + z_grid[iz] + eps_nodes[ie])
@@ -322,7 +317,7 @@ Shape: `(n_age, n_z, n_eps)`. Evaluated at grid points only.
 ### 4.5 Precomputed pension table
 
 `_precompute_pension()` at
-[precompute.py:341](precompute.py#L341).
+[precompute.py:607](precompute.py#L607).
 
 ```python
 base_pension = compute_pension_after_tax(z_grid, avg_det)    # (n_z,)
@@ -333,7 +328,7 @@ Shape: `(n_age, n_z)`. Age-invariant.
 
 ### 4.6 How income enters the solver
 
-**Working age** (`compute_foc_jac_working` in
+**Working age** (`working_foc_jac_ccv` in
 [solver.py](solver.py)).
 
 For each persistent-innovation GH node `eta_nodes[k_eta]`, the solver
@@ -350,20 +345,21 @@ continuous `z_next` rather than interpolated from a precomputed table:
 
 ```
 y_gross_next = exp(log_det_profile[t+1] + rho*z_grid[z_idx] + eta_nodes[k_eta] + eps_nodes[i_e])
-income_next  = scalar_disposable_income(y_gross_next)
+income_next  = disposable_income_working(y_gross_next)
 ```
 
 The progressive tax schedule is then evaluated pointwise — no
-interpolation in `z`. Because `scalar_disposable_income` is the *same*
-function used in simulation (see [model.py:312](model.py#L312)), income
-in the solver and income in the simulation are bit-exact equal.
+interpolation in `z`. Because `disposable_income_working`
+([model.py:394](model.py#L394)) is the same function used for the
+precomputed income table and simulation, income in the solver and income
+in the simulation are bit-exact equal.
 
 **exp() factoring.** Computing `exp(A+B+C+D)` inside a triple loop
 (`k_eta` × `i_e` × each Newton step) would spend thousands of
 transcendental calls per FOC. The solver precomputes `exp_eps[ie]`,
 `exp_eta[ke]` (small arrays, ~24-32 bytes each) and
 `base_det_z = exp(log_det_profile[t+1] + rho*z_grid[z_idx])` *once* at
-the top of `compute_foc_jac_working`. The inner loop then does
+the top of `working_foc_jac_ccv`. The inner loop then does
 
 ```
 y_gross_next = base_det_z * exp_eta[k_eta] * exp_eps[i_e]
@@ -405,7 +401,7 @@ is computed from the continuous `z_next` directly. Section 5 records
 that, at the current calibration, clipping does not visibly distort
 the policies.
 
-**Retirement** (`compute_foc_jac_retirement` in solver.py):
+**Retirement** (`retirement_foc_jac_ccv` in solver.py):
 
 ```
 x_next = savings * R_port + pension_next_scalar
@@ -417,13 +413,13 @@ shock enters retirement).
 
 ### 4.7 Simulation vs solver
 
-Both the solver and the simulation now use the **same** scalar income
-function, `scalar_disposable_income` in [model.py:312](model.py#L312):
+Both the solver and the simulation now use the **same** income
+function, `disposable_income_working` in [model.py:394](model.py#L394):
 
 ```python
 # Working (both solver and simulation):
 y_gross = exp(log_det_profile[t+1] + z_next + eps_nodes[eps_idx])
-income  = scalar_disposable_income(y_gross)
+income  = disposable_income_working(y_gross)
 
 # Retirement (simulation):
 income  = _scalar_pension_after_tax(z_val, avg_det)
@@ -451,10 +447,8 @@ sufficient guarantee here: when the integrand has heavy weight in the
 heavy-tail region, low-order rules under-resolve the tail even while
 matching low-order moments.
 
-The audit script
-[tests/audit_judd_economist.py](tests/audit_judd_economist.py) and the
-notebook section §C.4–C.5 of
-[verify/discretization.ipynb](verify/discretization.ipynb) measure (ii)
+Section §C.4–C.5 of
+[verify/discretization.ipynb](verify/discretization.ipynb) measures (ii)
 directly against a 400-point reference. Production guidance reads off
 those numbers.
 
@@ -487,16 +481,18 @@ n   γ=3      γ=5      γ=8      γ=10     γ=3      γ=5      γ=8
 ```
 γ regime     n_eta    n_eps    income joint    use case
 -----------------------------------------------------------------------
-γ ≤ 3         3        5             15        production default ✓
-γ ∈ {4, 5}    3        6             18        slight margin on ε
+γ ≤ 3         3        5             15        —
+γ ∈ {4, 5}    3        4             12        production default ✓ (γ=5, n_eps=4)
 γ ∈ {6, 7}    4        8             32        ε tail still ~10%, accept
 γ ≥ 8         5       ≥8           ≥40        ε bias > 50%; reduce γ or
                                               redesign the integrand
 ```
 
-The current production setting is `n_eta_nodes = 3, n_eps_nodes = 5`
-(15 income nodes, joint `27 × 27 × 15 = 10,935` nodes per FOC including
-the 27-node state and 27-node return quadratures).
+The current production setting is `n_eta_nodes = 3, n_eps_nodes = 4`
+(12 income nodes). The joint income quadrature is `3 × 4 = 12` per FOC;
+total integration nodes per FOC depend on the state-quadrature
+(`n_state_quad_nodes`) and return-quadrature (`n_ret_nodes_1d`)
+configurations chosen for the run.
 
 **How this compares to the previous concatenated-GH method.** At the
 same polynomial-exactness order, the older "K-per-component"
@@ -565,7 +561,7 @@ Checked items, with a short note where relevant.
       over time. Standard in lifecycle literature.
 - [x] **z-grid is Tauchen (mixture-generalized), correctly implemented** —
       `discretize_income_ar1_mixture()` in
-      [discretization.py:283](discretization.py#L283) is mathematically
+      [discretization.py:294](discretization.py#L294) is mathematically
       Tauchen (1986) with the single generalization that the conditional CDF
       used for bin integration is the mixture CDF rather than `Φ`. Checks:
       (i) grid layout `linspace(-n_stds·σ_z, +n_stds·σ_z, N)` with
@@ -576,7 +572,7 @@ Checked items, with a short note where relevant.
       `upper/lower = z_j ± dz/2 - ρ·z_i` follow directly from
       `P(ρz_i + η ∈ bin_j) = F_η(upper) - F_η(lower)`;
       (iv) tail bins absorb residual mass so rows sum to 1 (defensive
-      normalization at [discretization.py:309](discretization.py#L309)).
+      normalization at [discretization.py:326](discretization.py#L326)).
       Rouwenhorst and Tauchen–Hussey were considered and rejected:
       Rouwenhorst matches only the first two moments and would discard the
       mixture's skewness/kurtosis; TH concentrates nodes where a Gaussian has
@@ -597,9 +593,9 @@ Checked items, with a short note where relevant.
       asymmetric grid.
 - [x] **Boundary clipping checked and not visibly distorting policies** —
       when `z_next = ρ·z_i + η_k` lands outside the grid, the solver
-      interpolation at [solver.py:627](solver.py#L627) clips
-      `iz_lo` and `frac_z` — effectively evaluating `V` at the grid
-      boundary. Mechanically this under-weights the upside: at `z_i = z_top`,
+      bracketing at [solver.py:381](solver.py#L381) (`bracket_uniform`)
+      clips `iz_lo` and `frac_z` — effectively evaluating `V` at the
+      grid boundary. Mechanically this under-weights the upside: at `z_i = z_top`,
       ~75% of GH-weighted mass pushes `z_next` above the grid (common
       component's +0.11 drift dominates ρ=0.991 mean-reversion at
       extremes); mirror image at the bottom is milder (~18%, the rare
@@ -615,7 +611,7 @@ Checked items, with a short note where relevant.
       Tier-2 (widen `n_stds` at constant `dz`) would give a quantitative
       bound; not performed now.
 - [x] **Judd-mixture quadrature for η reproduces mixture moments** —
-      the rule in [discretization.py:421](discretization.py#L421) (Judd
+      the rule in [discretization.py:440](discretization.py#L440) (Judd
       1998 construction directly on the mixture density) was tested
       against the closed-form mixture moments at the calibrated
       parameters (`pz=0.176, μ_1=-0.524, σ_1=0.113, μ_2=0.11192, σ_2=0.046`).
@@ -636,22 +632,22 @@ Checked items, with a short note where relevant.
       ≤ 1e-10 max-abs. On the `μ_2` parameter: Catherine (2025) Table
       E.1 and Guvenen et al. (2021) Table IV treat only
       `(p, μ_1, σ_1, σ_2)` as free; `μ_2` is pinned by `E[η] = 0` via
-      `μ_2 = -(p/(1-p))·μ_1 = 0.11192233`. The quadrature recomputes
-      this from the formula; the config slot `model.mu_eta2` stores
-      the same derived value and is not used. Documented in
-      [model.py:52](model.py#L52). Test battery:
-      [tests/test_judd_quadrature.py](tests/test_judd_quadrature.py)
-      (Tier 1–6). Note: this validates the discretization of the
+      `μ_2 = -(p/(1-p))·μ_1 = 0.11192233`. This derived value is
+      computed once inside `lifecycle.precompute.build_model` and stored
+      authoritatively on `model.mu_eta2`; the quadrature reads it from
+      the model. Documented in [model.py:45](model.py#L45). Note: this
+      validates the discretization of the
       *innovation* η; the stationary `z` distribution differs (AR(1)
       with ρ=0.991 smooths η toward Gaussian — see prior item).
 - [x] **Judd-mixture quadrature for ε reproduces mixture moments** —
       analogous check to the η entry for the transitory shock at
-      [discretization.py:395](discretization.py#L395). Calibrated
+      [discretization.py:414](discretization.py#L414). Calibrated
       parameters: `pe=0.044, μ_1=0.134, σ_1=0.762, σ_2=0.055`, with
       `μ_2` derived from the zero-mean constraint as
-      `μ_2 = -(pe/(1-pe))·μ_1 = -0.006167` (the config slot
-      `model.mu_eps2 = 0.0` is a stale placeholder and is ignored by
-      the quadrature — see [model.py:57](model.py#L57)). Discretization
+      `μ_2 = -(pe/(1-pe))·μ_1 = -0.006167`. This derived value is
+      computed once inside `lifecycle.precompute.build_model` and stored
+      authoritatively on `model.mu_eps2`; the quadrature reads it from
+      the model (see [model.py:50](model.py#L50)). Discretization
       reproduces the theoretical mixture moments exactly:
       `Σ_j W_j = 1` to machine precision; weights strictly positive;
       `mean = 0` to ~1e-18;
@@ -671,30 +667,25 @@ Checked items, with a short note where relevant.
       Judd-on-the-mixture, `disc_config.n_eta_nodes` and
       `disc_config.n_eps_nodes` now mean the **total** node count (no
       longer per-component K, doubled internally). The codebase
-      consumes node arrays via `len(...)` everywhere (solver, simulation,
+      consumes node arrays via `len(...)` everywhere (solver,
       diagnostics, working-income table) — there is no hardcoded
-      doubling factor anywhere. Verified by grep across the repo:
-      [solver.py:523-524](solver.py#L523),
-      [solver.py:2294-2295](solver.py#L2294),
-      [precompute.py:339](precompute.py#L339),
-      [simulation.py:907-908](simulation.py#L907) all read array
-      lengths dynamically. Cached helper field
-      `pc.n_eps = len(self.eps_nodes)` at
-      [precompute.py:248](precompute.py#L248) is derived from the
+      doubling factor anywhere. Cached helper field
+      `pc.n_eps = len(eps_nodes)` at
+      [precompute.py:457](precompute.py#L457) is derived from the
       array, not from the config integer. Caveat: saved
       `metadata.json` integers from pre-migration runs refer to
       *half* the node count under the new convention; reload preserves
       polynomial-exactness order but not the original node count.
 - [x] **Precomputed working-income table is wired correctly** —
       `_precompute_working_income()` at
-      [precompute.py:366](precompute.py#L366) builds a shape
+      [precompute.py:587](precompute.py#L587) builds a shape
       `(n_age, n_z, n_eps)` table via broadcasting:
       `y_gross = exp(log_det_profile[:,None,None] + z_grid[None,:,None] + eps_nodes[None,None,:])`,
       then passes the whole array through
       `disposable_income_working()`. Spot-checked on the calibrated
       config (77 ages × 11 z × 10 ε = 8,470 cells under the previous
-      per-component-K convention; under Judd-mixture at `n_eps = 5`
-      this becomes 77 × 11 × 5 = 4,235 cells) at 8 representative
+      per-component-K convention; under Judd-mixture at `n_eps = 4`
+      this becomes 77 × 11 × 4 = 3,388 cells) at 8 representative
       probes covering: young / peak-earnings / last-working-age × low /
       middle / high z × rare-component / common-component ε, with
       `y_gross` spanning 0.0008 to 530 model units (all 7 tax brackets
@@ -713,12 +704,10 @@ Checked items, with a short note where relevant.
       [solver.py](solver.py) no longer interpolates income in `z`. For
       each `(k_eta, i_e)` the solver evaluates
       `y_gross_next = base_det_z · exp_eta[k_eta] · exp_eps[i_e]` and
-      passes it through `scalar_disposable_income` (the same njit
-      function used by the simulation — [model.py:312](model.py#L312)).
-      Three-part numerical validation (script:
-      `scripts/validation/_validate_income_ontheflyp.py`):
-      **(a) Scalar ≡ vectorized.** `scalar_disposable_income` matches
-      `disposable_income_working` across 200 random probes spanning
+      passes it through `disposable_income_working` ([model.py:394](model.py#L394)).
+      Three-part numerical validation:
+      **(a) On-the-fly ≡ precomputed table.** `disposable_income_working`
+      called on-the-fly matches the precomputed income table across 200 random probes spanning
       `y_gross ∈ [4.2e-3, 1.1e+3]` (covers every tax bracket and the
       payroll cap) to max relative error `2.35e-16` ≈ 1 ulp.
       **(b) OLD interpolation bias eliminated.** Replaying the old
@@ -743,6 +732,6 @@ Checked items, with a short note where relevant.
       structure (`Sigma_rs`), giving human capital a stock- or bond-like
       character that affects optimal portfolios. Decision pushed to after
       returns and state variables have been validated independently. See
-      [INCOME_RETURN_COV_HANDOFF.md](INCOME_RETURN_COV_HANDOFF.md) and
-      [LBAR_HANDOFF.md](LBAR_HANDOFF.md).
+      [docs/archive/INCOME_RETURN_COV_HANDOFF.md](archive/INCOME_RETURN_COV_HANDOFF.md)
+      and [docs/archive/LBAR_HANDOFF.md](archive/LBAR_HANDOFF.md).
 

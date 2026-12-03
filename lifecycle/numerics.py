@@ -1,37 +1,15 @@
-"""
-numerics.py — Shared numerical helpers used by the model-construction layer
-(discretization) and the simulator's host-side initial-z sampling.
-
-Contents:
-  * `_normal_bin_probs`
-      Probability mass of N(mean, std**2) over the bins induced by a sorted
-      grid. Used at model setup (`discretization.py`) for state-grid
-      transitions, and at simulation time (`simulation.py`) for initial-z
-      sampling.
-
-The previous PCHIP utilities (`_pchip_slope_uniform`,
-`_pchip_eval_with_basis`) were dropped in handoff 3 alongside the JAX
-solver/simulator rewrite — both kernels now use linear interpolation in z,
-so the cubic monotone Hermite is no longer needed.
-"""
+"""Shared numerical helpers for discretization and host-side initial-z sampling."""
 
 import numpy as np
 from scipy.stats import norm
 
 
-# =============================================================================
-# Normal CDF mass over a grid's induced bins
-# =============================================================================
-
 def _normal_bin_probs(grid, mean=0.0, std=1.0):
     """Probability mass of N(mean, std**2) over bins induced by a sorted grid.
 
-    Bin edges are the midpoints between neighbouring grid points, with
-    (-inf, +inf) at the tails. The resulting probabilities are clipped
-    non-negative and renormalised to sum to one.
-
-    Returns a length-`len(grid)` array. Raises ValueError on empty grid,
-    non-positive std, or numerically zero total mass.
+    Bin edges are midpoints between neighbouring grid points, with
+    (-inf, +inf) at the tails. Probabilities are clipped non-negative and
+    renormalised to sum to one.
     """
     grid = np.asarray(grid, dtype=float)
     n = grid.shape[0]

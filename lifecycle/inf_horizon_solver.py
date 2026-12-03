@@ -41,10 +41,6 @@ DEFAULT_TRIM_WEALTH_POINTS = 5
 COLD_START_COV_RIDGE = 1e-10
 
 
-# =============================================================================
-# Progress printing
-# =============================================================================
-
 def _print_progress_line(
     iter_idx: int,
     xi_err: float,
@@ -56,19 +52,16 @@ def _print_progress_line(
     probe_alpha_s: float,
     probe_alpha_b: float,
     probe_alpha_bill: float,
+    newton_failures: int = 0,
+    n_cells: int = 0,
 ) -> None:
-    """Render one compact progress line in-place for long notebook/script runs.
-
-    The Newton-failure column from the Numba era is gone — the per-iteration
-    strict-tolerance-miss count is recorded in the diagnostics dict instead
-    (``newton_strict_tol_misses_per_iter``); ``total_newton_strict_tol_misses``
-    is the sum. (Aliased as ``newton_failures_per_iter`` /
-    ``total_newton_failures`` for backwards compatibility — see
-    ``_build_diagnostics`` for the rename rationale.)
-    """
+    """Render one compact progress line in-place for long notebook/script runs."""
     line = (
         f"\rih iter {iter_idx:4d} | xi {xi_err:.2e} | share {share_err:.2e} | stop {stop_err:.2e}"
     )
+    if n_cells > 0:
+        pct = 100.0 * newton_failures / n_cells
+        line += f" | nf {newton_failures}/{n_cells} ({pct:.1f}%)"
     if show_probe:
         line += (
             f" | W {probe_w:.2f} | c/W {probe_c_over_w:.2e}"
@@ -76,10 +69,6 @@ def _print_progress_line(
         )
     print(line, end="", flush=True)
 
-
-# =============================================================================
-# Initial-policy preparation (NumPy, untouched from pre-rewrite)
-# =============================================================================
 
 def _coerce_policy_array(
     name: str,
@@ -245,10 +234,6 @@ def _prepare_initial_policies(
     )
 
 
-# =============================================================================
-# Validation + progress probe resolution
-# =============================================================================
-
 def _validate_runtime_options(pc, tol, max_iter, damping, trim_wealth_points):
     if tol <= 0.0:
         raise ValueError("tol must be positive")
@@ -287,10 +272,6 @@ def _resolve_progress_probe_indices(
     return True, i_z, i_s, i_w
 
 
-# =============================================================================
-# Post-hoc diagnostics (NumPy, untouched)
-# =============================================================================
-
 def _compute_z_invariance(C, S, B):
     return {
         "max_z_slice_diff_c": float(np.max(np.abs(C - C[0:1]))),
@@ -322,8 +303,7 @@ def _compute_wealth_homogeneity(C, S, B, wealth_grid, trim_wealth_points):
 def _compute_stability_proxy(model, pc, solver_config, S, B, trim_wealth_points):
     """Bound the contraction-mapping proxy ``beta * E[exp((1-gamma) r_p)]``.
 
-    Computed against the CCV log-return formula since the JAX solver uses
-    only that wealth-dynamics specification.
+    Computed against the CCV log-return formula.
     """
     if pc.n_w == 0:
         return float("nan")
@@ -504,10 +484,6 @@ def _build_diagnostics(
     return diagnostics
 
 
-# =============================================================================
-# Iteration metrics
-# =============================================================================
-
 def _compute_metrics_numpy(C_old, C_new, S_old, S_new, B_old, B_new,
                             wealth_grid, trim_wealth_points):
     """Sup-norm convergence metrics (NumPy)."""
@@ -520,10 +496,6 @@ def _compute_metrics_numpy(C_old, C_new, S_old, S_new, B_old, B_new,
     policy_err = float(max(np.max(np.abs(C_new - C_old)), share_err))
     return policy_err, xi_err, share_err
 
-
-# =============================================================================
-# Public entrypoint
-# =============================================================================
 
 def run_infinite_horizon_solver(
     model, pc,
@@ -706,6 +678,8 @@ def run_infinite_horizon_solver(
             stop_err = max(xi_err, share_err)
 
             if show_progress and progress_every > 0 and ((it + 1) % progress_every == 0):
+                nf = newton_failures_per_iter[-1]
+                n_cells_iter = int(pc.n_z * pc.N_state)
                 if show_progress_probe:
                     probe_W = float(pc.wealth_grid[probe_w])
                     probe_c = float(C_old[probe_z, probe_s, probe_w])
@@ -715,11 +689,13 @@ def run_infinite_horizon_solver(
                         it + 1, xi_err, share_err, stop_err,
                         True, probe_W, probe_c / probe_W if probe_W > 0 else float("nan"),
                         probe_s_val, probe_b_val, 1.0 - probe_s_val - probe_b_val,
+                        newton_failures=nf, n_cells=n_cells_iter,
                     )
                 else:
                     _print_progress_line(
                         it + 1, xi_err, share_err, stop_err,
                         False, 0.0, 0.0, 0.0, 0.0, 0.0,
+                        newton_failures=nf, n_cells=n_cells_iter,
                     )
 
             if it > 0 and stop_err < tol:
@@ -764,10 +740,6 @@ def run_infinite_horizon_solver(
     return C_old, S_old, B_old, diagnostics
 
 
-# =============================================================================
-# Smoke test (JAX warm-up)
-# =============================================================================
-
 def compile_inner_kernel_smoke_test(
     model, pc,
     solver_config: SolverConfig | None = None,
@@ -776,8 +748,7 @@ def compile_inner_kernel_smoke_test(
 ):
     """Force a one-iteration call so the JAX retirement kernel is compiled.
 
-    The Numba-era version performed AOT compilation via objmode and timed it.
-    For JAX, calling the kernel once on representative arrays warms it up.
+    Calling the kernel once on representative arrays warms it up.
     Returns a small dict so callers that key off the result keep working.
     """
     if solver_config is None:
@@ -834,10 +805,6 @@ def compile_inner_kernel_smoke_test(
         "n_devices": n_dev,
     }
 
-
-# =============================================================================
-# Convenience accessor
-# =============================================================================
 
 def extract_policy_at_point(C, S, B, i_z: int, i_s: int, i_w: int):
     """Convenience helper for figure overlays at a single state-space point."""

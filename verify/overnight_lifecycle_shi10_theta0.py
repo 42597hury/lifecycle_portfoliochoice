@@ -73,8 +73,8 @@ solve_control = SolveControl(
 
 print("=" * 70, flush=True)
 print(f"OVERNIGHT LIFECYCLE — Shi-10 (CCV nominal) theta={TERM_PREMIUM_THETA}", flush=True)
-print(f"  state=(12,12,12) n_z=30 n_wealth=100 n_savings=100 wmax=500", flush=True)
-print(f"  Newton mi=15 chunks=8 gather=f32", flush=True)
+print(f"  state=(12,12,12) n_z=20 n_wealth=100 n_savings=100 wmax=500", flush=True)
+print(f"  Newton mi=15 chunks=64 gather=f32", flush=True)
 print("=" * 70, flush=True)
 
 import jax

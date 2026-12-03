@@ -174,11 +174,9 @@ def _run_self_checks(
     lambdas: tuple[float, ...],
     log,
 ) -> None:
-    """Section 5 of the handoff doc: construction VAR stability, EH zero check,
-    lambda monotonicity, paired vs unpaired variance.
-
-    The identity test (check 1) lives in tests/test_bootstrap_identity.py
-    and is run separately via pytest.
+    """Construction VAR stability, EH zero check, lambda monotonicity,
+    paired vs unpaired variance. The identity test lives in
+    tests/test_bootstrap_identity.py and runs separately via pytest.
     """
     n_total = len(draws) // len(lambdas)
 

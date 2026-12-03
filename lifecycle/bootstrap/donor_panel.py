@@ -10,11 +10,13 @@ from that year's observations:
   P, D              chap_26 price and dividend at Jan year t
   CAPE              Shiller monthly CAPE sampled at Jan year t
   pi_info           Dec(t-2) -> Dec(t-1) log CPI inflation (= AR(1) state at Jan t)
+  R_lag, RLONG_lag  yields at Jan year t-1, attached before resampling
+  pi_info_lag       inflation state at Jan year t-1, attached before resampling
   log_stock_gross   log((P[t] + D[t]) / P[t-1]) (Jan(t-1) -> Jan(t) log stock gross)
 
-`log_stock_gross` is pre-computed per donor year so that the stock leg keeps
-its within-year alignment with `pi_info` (the matching Dec-Dec inflation)
-after resampling.
+Returns are row-level transition observations. `log_stock_gross` and the
+lagged yield/inflation inputs are attached before resampling so that a block
+join never fabricates a return between unrelated donor years.
 """
 from __future__ import annotations
 
@@ -36,7 +38,10 @@ from build_var_dataset_ar1_10y import (  # noqa: E402
     build_full_table,
 )
 
-DONOR_COLUMNS = ("R", "RLONG", "P", "D", "CAPE", "pi_info", "log_stock_gross")
+DONOR_COLUMNS = (
+    "R", "RLONG", "P", "D", "CAPE", "pi_info",
+    "R_lag", "RLONG_lag", "pi_info_lag", "log_stock_gross",
+)
 
 
 @dataclass(frozen=True)
@@ -72,6 +77,9 @@ def build_donor_panel(
             "D": df["D"],
             "CAPE": df["CAPE"],
             "pi_info": df["pi_info"],
+            "R_lag": df["R"].shift(1),
+            "RLONG_lag": df["RLONG"].shift(1),
+            "pi_info_lag": df["pi_info"].shift(1),
             "log_stock_gross": log_stock_gross,
         },
         index=df.index,

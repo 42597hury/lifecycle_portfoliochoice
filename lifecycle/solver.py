@@ -42,17 +42,10 @@ from jax import jit, pmap, vmap
 from lifecycle.model import DELTA_BEQUEST, SolveControl, SolverConfig
 from lifecycle.wealth_grid import legacy_log1p_wealth_grid, wealth_grid_hash
 
-# =============================================================================
-# Exit codes
-# =============================================================================
 EC_INTERIOR = 1
 EC_NEWTON_FAIL = 2
 EC_TINY_SAVINGS = 3
 
-
-# =============================================================================
-# SCF wealth-probe helpers (NumPy; used for the per-age progress line)
-# =============================================================================
 
 _AWI_2019_USD = 54_099.99
 _AWI_2019_KUSD = _AWI_2019_USD / 1_000.0
@@ -109,10 +102,6 @@ def _interp_progress_policy_at_wealth(policy_by_wealth, w_grid, wealth):
     """Linear interp of one (n_w,) policy slice at scalar ``wealth``."""
     return float(np.interp(wealth, w_grid, policy_by_wealth))
 
-
-# =============================================================================
-# Solve-control / checkpoint helpers
-# =============================================================================
 
 def _checkpoint_discriminant_hash(model, solver_config):
     """Short stable hex digest of (solver_config, var_identity).
@@ -180,8 +169,7 @@ def _default_checkpoint_path(model, disc_config, youngest_age_to_solve, solver_c
 
     The path encodes a short stable hash of (SolverConfig, VAR identity) so a
     run with a different solver_config or var_config does NOT auto-resume from
-    a checkpoint produced under different settings (which previously caused
-    silent regressions reporting all-zero Newton histograms).
+    a checkpoint produced under different settings.
 
     `solver_config=None` falls back to SolverConfig() so callers that don't
     have a solver_config still produce a stable digest. See
@@ -367,10 +355,6 @@ def _materialize_policy_lists(C_list, S_list, B_list, shape, solved_age_mask):
     return C_np, S_np, B_np
 
 
-# =============================================================================
-# Pure JAX helpers
-# =============================================================================
-
 def interp_1d_lin_extrap(x, x_grid, y_grid):
     """Linear interp on a sorted grid with linear extrapolation outside."""
     n = x_grid.shape[0]
@@ -403,8 +387,20 @@ def bracket_uniform(z, z_lo, dz, n_z):
 
 
 def _bracket_axis(grid, val):
-    """Bracket ``val`` in a sorted axis grid. Each axis must have >= 2 points."""
+    """Bracket ``val`` in a sorted axis grid.
+
+    Standard case (n >= 2): linear-interp bracket [lo, lo+1] with frac in [0,1].
+    Degenerate case (n == 1): used by the iid counterfactual where the state
+        axis collapses to a single cell at z_bar. Returns lo=0, frac=0 so the
+        multilinear weight assigns full mass to the single cell; the corner
+        with offset=1 receives weight 0 and its out-of-bounds gather index is
+        harmlessly clamped by XLA. (The standard branch would produce
+        NaN: clip(searchsorted-1, 0, -1) returns -1, then denom = grid[0]
+        - grid[0] = 0 and frac = NaN propagates through the FOC.)
+    """
     n = grid.shape[0]
+    if n == 1:
+        return jnp.zeros((), dtype=jnp.int32), jnp.zeros((), dtype=grid.dtype)
     lo = jnp.clip(jnp.searchsorted(grid, val, side="right") - 1, 0, n - 2)
     denom = grid[lo + 1] - grid[lo]
     frac = jnp.clip((val - grid[lo]) / denom, 0.0, 1.0)
@@ -497,10 +493,6 @@ def bequest_mu_and_mup(W, A, gamma, b_bar, delta):
     mup = -gamma * mu / (A * C_bar)
     return mu, mup
 
-
-# =============================================================================
-# 2D Newton with backtracking line search
-# =============================================================================
 
 def newton_2d_with_line_search(
     foc_fn,
@@ -907,10 +899,6 @@ def _newton_fori(
     return a_s, a_b, e, exit_code, err / scale, n_used, n_bt_max
 
 
-# =============================================================================
-# CCV log-return arithmetic shared across kernels
-# =============================================================================
-
 def _ccv_log_return_and_grad(alpha_s, alpha_b, log_R_bill, log_x_s, log_x_b,
                               sigma2_xr, sigma2_xb, sigma_xrxb):
     """Return ``(R_p, dr/da_s, dr/da_b)`` for CCV log-wealth dynamics.
@@ -935,10 +923,6 @@ def _ccv_log_return_and_grad(alpha_s, alpha_b, log_R_bill, log_x_s, log_x_b,
     dr_da_b = log_x_b + sigma2_xb * (0.5 - alpha_b) - alpha_s * sigma_xrxb
     return R_p, dr_da_s, dr_da_b
 
-
-# =============================================================================
-# Terminal-age FOC (CCV)
-# =============================================================================
 
 def terminal_foc_jac_ccv(
     alpha_s, alpha_b, s_val, A_is,
@@ -975,10 +959,6 @@ def terminal_foc_jac_ccv(
     J_sb = jnp.sum(jac_lin * dRp_das * dRp_dab + extra_sb)
     return foc_s, foc_b, J_ss, J_bb, J_sb, V_dot
 
-
-# =============================================================================
-# Per-cell EGM scan (one (z, i_s) cell, sequential over savings grid)
-# =============================================================================
 
 def _build_step_log_returns(state_grid_i, M_v_nodes, ret_nodes,
                              const_r, A_r, y_1_idx, xr_pos, xb_pos):
@@ -1116,10 +1096,6 @@ def _interp_c_and_mpc_at_cell(c_corners_kv, w_corners_kv,
     return c, mpc
 
 
-# -----------------------------------------------------------------------------
-# Retirement-age FOC (CCV)
-# -----------------------------------------------------------------------------
-
 def retirement_foc_jac_ccv(
     alpha_s, alpha_b, s_val, psi_z,
     log_R_bill, log_x_s, log_x_b, weight_kv_kr,   # (n_state_quad, n_ret_quad)
@@ -1225,10 +1201,6 @@ def retirement_foc_jac_ccv(
     J_sb = jnp.sum(jac_lin * dRp_das * dRp_dab + extra_sb)
     return foc_s, foc_b, J_ss, J_bb, J_sb, e_sum
 
-
-# -----------------------------------------------------------------------------
-# Working-age FOC (CCV) — the main 4-axis broadcast
-# -----------------------------------------------------------------------------
 
 def working_foc_jac_ccv(
     alpha_s, alpha_b, s_val, psi_z,
@@ -1346,10 +1318,6 @@ def working_foc_jac_ccv(
         e_bq + e_al,
     )
 
-
-# =============================================================================
-# Per-cell EGM scan (one (z_idx, i_s)) — shared across kernels
-# =============================================================================
 
 def _egm_scan_cell(
     foc_factory,                # callable: foc_factory(s_val) -> foc_fn closure
@@ -1508,10 +1476,6 @@ def _lift_to_wealth_grid(x_egm, c_egm, a_s_egm, a_b_egm, wealth_grid, min_consum
     a_b_w = jnp.where(constrained, jnp.zeros_like(a_b_w), a_b_w)
     return c_w, a_s_w, a_b_w
 
-
-# =============================================================================
-# Per-cell solve drivers (one cell, one age)
-# =============================================================================
 
 def _solve_terminal_at_i_s(
     log_R_bill_i, log_x_s_i, log_x_b_i, weight_kv_kr,
@@ -1794,10 +1758,6 @@ def _precompute_per_is_tensors(pcj):
             j_corners_all, w_corners_all)
 
 
-# =============================================================================
-# Per-age JIT kernels (vmap over cells; pmap over devices iff n_dev > 1)
-# =============================================================================
-#
 # Each builder dispatches at trace time on ``n_dev = len(jax.devices())``:
 #   - n_dev > 1 (multi-core CPU with virtual XLA devices, multi-GPU host):
 #     pmap shards cells across devices, with an inner vmap per shard. Real
@@ -1807,7 +1767,7 @@ def _precompute_per_is_tensors(pcj):
 #     so XLA-CUDA can fuse the per-age solve into a single kernel.
 #
 # The two paths produce identical outputs (modulo the float reorder XLA may
-# do under fusion). See docs/handoff/HANDOFF_PMAP_TO_VMAP.md.
+# do under fusion).
 
 # A pytree of jnp arrays + static scalars, threaded through the per-age kernels.
 # Static scalars are bound by closure at kernel-build time (the orchestrator
@@ -2134,13 +2094,13 @@ def _chunked_vmap_runner(jit_chunk_fn, z_idx_padded, is_idx_padded,
     before the next chunk schedules its allocations — the deterministic
     per-chunk memory bound the chunking design intends.
 
-    Why this matters: an earlier version placed the ``for i in range(n_chunks):``
-    loop *inside* an ``@jit`` function. Python unrolls the loop at trace time
-    and XLA emits one HLO graph spanning all chunks. The XLA scheduler is
-    then free to materialise multiple chunks' working memory concurrently,
-    which produces correct math (output is bit-identical) but defeats the
-    memory bound entirely. Moving the loop to Python land — with each chunk
-    being its own ``@jit`` call — restores the bound.
+    Why this matters: if the ``for i in range(n_chunks):`` loop is placed
+    *inside* an ``@jit`` function, Python unrolls the loop at trace time and
+    XLA emits one HLO graph spanning all chunks. The XLA scheduler is then
+    free to materialise multiple chunks' working memory concurrently, which
+    produces correct math (output is bit-identical) but defeats the memory
+    bound entirely. Keeping the loop in Python land — with each chunk being
+    its own ``@jit`` call — is what preserves the bound.
 
     Parameters
     ----------
@@ -2797,10 +2757,6 @@ def _build_per_age_working_kernel_vmap_only(pcj, mp, sc, n_z, N_state, use_pensi
     return call
 
 
-# =============================================================================
-# Failed-cell warm-start fixup
-# =============================================================================
-
 def _fixup_failed_cells(as_grid, ab_grid, ec_grid, init_a_s, init_a_b):
     """Replace ``EC_NEWTON_FAIL`` cells with the nearest-converged-below α.
 
@@ -2823,7 +2779,7 @@ def _fixup_failed_cells(as_grid, ab_grid, ec_grid, init_a_s, init_a_b):
     on across ages. Replacing failed cells' α with a converged neighbor's α
     breaks the cascade. Cells in the genuine failure region (high-W tail)
     still fail Newton, but record in-distribution policies instead of cold
-    scalars. See docs/handoff/HANDOFF_FAILED_CELL_NEIGHBOR_SEED_2026-05-09.md.
+    scalars.
     """
     converged = ec_grid == EC_INTERIOR
     n_savings = as_grid.shape[-1]
@@ -2849,10 +2805,6 @@ def _fixup_failed_cells(as_grid, ab_grid, ec_grid, init_a_s, init_a_b):
     ab_fixed = jnp.where(failed, a_b_neighbor, ab_grid)
     return as_fixed, ab_fixed
 
-
-# =============================================================================
-# Top-level orchestrator
-# =============================================================================
 
 def run_lifecycle_solver(
     model, pc, solver_config=None, n_s_points=None,
@@ -2964,8 +2916,7 @@ def run_lifecycle_solver(
     backtrack_iter_per_age = [None] * n_age
     # Per-age exit codes feed the scalar ``age_newton_fail[t]`` count below;
     # the per-(cell, savings) array itself is not retained because the
-    # diagnostic dict only exposes the scalar sum (per the handoff spec —
-    # richer per-cell histograms are an explicit follow-up).
+    # diagnostic dict only exposes the scalar sum.
 
     checkpoint_path = solve_control.checkpoint_path
     youngest_age_to_solve = solve_control.youngest_age_to_solve

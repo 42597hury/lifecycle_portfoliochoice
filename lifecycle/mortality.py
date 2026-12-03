@@ -48,13 +48,11 @@ from scipy.stats import norm
 from scipy.optimize import brentq
 
 
-# =============================================================================
-# 1. SSA 2017 PERIOD LIFE TABLE — gender-averaged death probabilities
-# =============================================================================
+# SSA 2017 period life table — gender-averaged death probabilities
 # q(age) = 0.5 * q_male(age) + 0.5 * q_female(age)
 # Source: SSA 2017 period life table (2020 Trustees Report).
 #
-# NOTE: Catherine (2025) uses this exact table. If you want the 2022 table
+# Catherine (2025) uses this exact table. If you want the 2022 table
 # instead, replace these values from the SSA website (differences are < 0.2 pp
 # at all ages). The code works identically with either vintage.
 #
@@ -100,9 +98,7 @@ SSA_DEATH_PROB_2017 = {
 }
 
 
-# =============================================================================
-# 2. CHETTY ET AL. (2016) — expected age at death by income percentile
-# =============================================================================
+# Chetty et al. (2016) — expected age at death by income percentile
 # Race-adjusted, gender-averaged (0.5*male + 0.5*female), pooled 2001-2014.
 # Source: https://healthinequality.org/dl/health_ineq_online_table_1.csv
 # Variable: le_raceadj (race- and ethnicity-adjusted life expectancy at 40).
@@ -141,10 +137,6 @@ CHETTY_EXPECTED_AGE_AT_DEATH = {
 #   p100 - p1 gap, averaged:   12.34 years
 
 
-# =============================================================================
-# 3. INTERPOLATION OF CHETTY TARGETS
-# =============================================================================
-
 def chetty_expected_age_at_death(percentile):
     """
     Interpolate expected age at death from Chetty et al. (2016) data.
@@ -170,10 +162,6 @@ def chetty_expected_age_at_death(percentile):
             return vals[i] + t * (vals[i + 1] - vals[i])
     return vals[-1]
 
-
-# =============================================================================
-# 4. LIFE EXPECTANCY COMPUTATION FROM MORTALITY SCHEDULE
-# =============================================================================
 
 def life_expectancy_at_40(chi, m_table=None, max_age=119):
     """
@@ -214,10 +202,6 @@ def life_expectancy_at_40(chi, m_table=None, max_age=119):
     return 40.0 + le_sum
 
 
-# =============================================================================
-# 5. CALIBRATE CHI AT A SINGLE PERCENTILE
-# =============================================================================
-
 def _solve_chi(target_age_at_death, m_table=None, max_age=119,
                chi_lo=0.01, chi_hi=20.0):
     """
@@ -237,10 +221,6 @@ def _solve_chi(target_age_at_death, m_table=None, max_age=119,
 
     return brentq(residual, chi_lo, chi_hi, xtol=1e-10, maxiter=200)
 
-
-# =============================================================================
-# 6. MAIN CALIBRATION: z grid -> chi vector -> 2D survival probs
-# =============================================================================
 
 def calibrate_chi_vector(z_grid, sigma_z, m_table=None, max_age=119):
     """
@@ -329,10 +309,6 @@ def build_survival_probs_2d(ages, chi_vec, m_table=None):
     return out
 
 
-# =============================================================================
-# 7. ONE-CALL ENTRY POINT
-# =============================================================================
-
 def calibrate_earnings_dependent_mortality(
     start_age, terminal_age, z_grid,
     rho, pz, mu_eta1, sigma_eta1, mu_eta2, sigma_eta2,
@@ -420,9 +396,6 @@ def calibrate_earnings_dependent_mortality(
     return survival_probs_2d, chi_vec, diagnostics
 
 
-# =============================================================================
-# 8. SELF-TEST
-# =============================================================================
 if __name__ == "__main__":
     # Run with your current notebook parameters
     rho = 0.97

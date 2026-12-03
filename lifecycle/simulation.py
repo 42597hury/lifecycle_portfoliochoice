@@ -9,8 +9,7 @@ zero-filled and are masked off via the ``alive`` panel.
 RNG strategy: NumPy ``rng.uniform`` / ``rng.standard_normal`` are pre-generated
 on the host and shipped to device as ``(n_sim, n_age, n_cols)`` arrays. This
 keeps the kernel pure and preserves bit-equivalence with the Numba simulator
-when policies are unchanged. (Migrating to ``jax.random.PRNGKey`` is a
-follow-up — see handoff 3 deferred-work list.)
+when policies are unchanged.
 
 Wealth-extrapolation policy:
     Inside the wealth grid: linear interp.
@@ -47,10 +46,6 @@ from lifecycle.numerics import _normal_bin_probs
 
 __all__ = ["simulate_lifecycle"]
 
-
-# =============================================================================
-# Host-side initialisation helpers (untouched from pre-rewrite)
-# =============================================================================
 
 def get_stationary_distribution(Pi, tol=1e-12, max_iter=10_000):
     """Compute the stationary distribution of a Markov chain via power iteration."""
@@ -132,10 +127,6 @@ def _initialize_initial_wealth(n_simulations, initial_wealth,
     wealth_draws = rng.normal(loc=mean, scale=initial_wealth_normal_std, size=n_simulations)
     return np.maximum(wealth_draws, 0.0)
 
-
-# =============================================================================
-# JAX hot-path helpers
-# =============================================================================
 
 def _flat_interp_1d(x, x_grid, y_grid):
     """Linear interpolation on a sorted grid with FLAT extrapolation outside.
@@ -232,10 +223,6 @@ def _trilinear_z_w_lookup(arr4d, t_idx, iz_lo, frac_z,
     vals = vmap(per_corner)(j_corners, w_corners)
     return jnp.sum(vals)
 
-
-# =============================================================================
-# Hot-path JAX kernel
-# =============================================================================
 
 def _build_simulate_kernel(
     C_mat, S_mat, B_mat,
@@ -444,10 +431,6 @@ def _build_simulate_kernel(
     return per_household_scan
 
 
-# =============================================================================
-# Public entrypoint
-# =============================================================================
-
 def _validate_policy_shapes(C_mat, S_mat, B_mat, pc):
     expected = (pc.n_age, pc.n_z, pc.N_state, pc.n_w)
     for name, arr in (("C_mat", C_mat), ("S_mat", S_mat), ("B_mat", B_mat)):
@@ -606,11 +589,9 @@ def simulate_lifecycle(
         )
     else:
         # Caller passed an explicit array of starting z-indices.
-        # NOTE: previously this branch fell through to initialize_states
-        # which used pc.Pi_z's stationary distribution; pc.Pi_z has been
-        # dropped (was reducible — see INCOME_PIPELINE_REVIEW_2026-05-09
-        # MED-1). Array-of-indices was always the intended use of this
-        # branch.
+        # pc.Pi_z was dropped (was reducible — see
+        # INCOME_PIPELINE_REVIEW_2026-05-09 MED-1). Array-of-indices was
+        # always the intended use of this branch.
         arr = np.asarray(initial_z, dtype=np.int32)
         if arr.shape[0] != n_simulations:
             raise ValueError(
@@ -872,10 +853,6 @@ def simulate_lifecycle(
         "wealth_offgrid": offgrid,
     }
 
-
-# =============================================================================
-# Print summary (NumPy, untouched)
-# =============================================================================
 
 def _print_simulation_summary(model, pc, sim_x, sim_c, sim_alpha_s, sim_alpha_b,
                                sim_R_port, sim_alive, death_age, estate_at_death,

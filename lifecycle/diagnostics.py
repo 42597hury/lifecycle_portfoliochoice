@@ -27,10 +27,6 @@ from lifecycle.solver import (
 )
 
 
-# =============================================================================
-# Shared infrastructure
-# =============================================================================
-
 DiagnosticResult = namedtuple('DiagnosticResult', ['status', 'title', 'detail'])
 
 _W = 76  # output width
@@ -87,10 +83,6 @@ def _summary(label, results):
     print("-" * _W)
     return results
 
-
-# =============================================================================
-# Pre-solve: Labour income & Social Security
-# =============================================================================
 
 def diagnose_income_pre(model, pc):
     """
@@ -572,10 +564,6 @@ def diagnose_income_pre(model, pc):
     return results
 
 
-# =============================================================================
-# Pre-solve: VAR structure & return distribution
-# =============================================================================
-
 def diagnose_var_pre(model, pc):
     """
     Pre-solve diagnostics for VAR structure, state grids, and return distribution.
@@ -757,10 +745,6 @@ def diagnose_var_pre(model, pc):
     return results
 
 
-# =============================================================================
-# Pre-solve: Grids, preferences, memory
-# =============================================================================
-
 def diagnose_grids_pre(model, pc):
     """
     Pre-solve diagnostics for preferences, lifecycle, grids, and memory footprint.
@@ -868,10 +852,6 @@ def diagnose_grids_pre(model, pc):
     _summary("PREFERENCES, GRIDS & NUMERICAL SETUP", results)
     return results
 
-
-# =============================================================================
-# Post-simulation: Labour income & Social Security
-# =============================================================================
 
 def diagnose_income_post(model, pc, sim):
     """
@@ -1101,10 +1081,6 @@ def diagnose_income_post(model, pc, sim):
     return results
 
 
-# =============================================================================
-# Convenience wrapper
-# =============================================================================
-
 def diagnose_all_pre(model, pc):
     """All pre-solve diagnostics."""
     r = []
@@ -1116,10 +1092,6 @@ def diagnose_all_pre(model, pc):
         print(f"\n  *** {n_fail} FAILURE(S) across all pre-solve diagnostics ***")
     return r
 
-
-# =============================================================================
-# TERMINAL PORTFOLIO DIAGNOSTICS (unchanged)
-# =============================================================================
 
 _TERMINAL_EXIT_LABELS = {
     EC_INTERIOR: "interior",
@@ -1432,8 +1404,3 @@ def diagnose_terminal_portfolio_states(model, pc, C_mat, S_mat, B_mat,
         "rows": rows,
         "fail_rows": fail_rows,
     }
-
-
-# =============================================================================
-# NEWTON FAILURE DIAGNOSTICS (unchanged, njit)
-# =============================================================================

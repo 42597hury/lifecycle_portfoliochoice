@@ -1,0 +1,41 @@
+========================================================================
+BOOTSTRAP VAR INFERENCE  (B=500, ell_mean=4.0, mode=conditional, seed=0)
+========================================================================
+Donor panel: 1920-2011, T=92
+Production AR(1): phi=0.3884, mu=2.1067%
+
+Computing production point estimates (identity resample, conditional AR(1))
+
+Drawing 500 stationary-block index sets
+
+Running 500 iterations serially
+  50/500  (813 draws/s, ETA 1s)
+  100/500  (861 draws/s, ETA 0s)
+  150/500  (878 draws/s, ETA 0s)
+  200/500  (868 draws/s, ETA 0s)
+  250/500  (872 draws/s, ETA 0s)
+  300/500  (860 draws/s, ETA 0s)
+  350/500  (845 draws/s, ETA 0s)
+  400/500  (848 draws/s, ETA 0s)
+  450/500  (861 draws/s, ETA 0s)
+  500/500  (869 draws/s, ETA 0s)
+  iteration loop done in 0.6s (844 draws/s)
+
+Wrote draws:  data\bootstrap_ell4\var_bootstrap_draws.csv
+Wrote point:  data\bootstrap_ell4\var_bootstrap_point.csv
+
+Computing summaries
+  summary: data\bootstrap_ell4\summary.csv
+  summary_paired: data\bootstrap_ell4\summary_paired.csv
+  summary_stable: data\bootstrap_ell4\summary_stable.csv
+  summary_paired_stable: data\bootstrap_ell4\summary_paired_stable.csv
+  stability: data\bootstrap_ell4\stability.csv
+
+SELF-VERIFICATION CHECKS
+------------------------------------------------------------------------
+  [PASS] construction VAR P(max|eig|<1) = 1.000 (target >=0.95)
+  [PASS] restricted_eh zero check at lambda=0: 0/50 violations
+  [PASS] pairing sanity: corr(E_xb_1, E_xb_0) across draws = 0.395 (target >0)
+  [PASS] paired vs unpaired variance for E_xb(1)-E_xb(0): diff_var=1.623174e-05, marg_var_sum=1.938298e-05
+  [PASS] final VAR failure rate = 0.000 (target <0.02)
+  n_draws total = 500, n_failed (any lambda) = 0

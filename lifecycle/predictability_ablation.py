@@ -57,6 +57,24 @@ _SYSTEM_SPECS: dict[str, PredictabilitySystemSpec] = {
         builder_name="build_real_full_var_config",
         state_names=("cape", "spr", "y_1"),
     ),
+    "iid": PredictabilitySystemSpec(
+        code="iid",
+        label="iid_real",
+        name="iid (Merton / CCV-Constant) counterfactual",
+        description=(
+            "No-predictability counterfactual. Built on System 1 backbone "
+            "with Phi = 0 everywhere (no AR(1) on y_1, no return-on-y_1 "
+            "loading) and Omega[ret, ret] = sample unconditional Cov(xr, xb) "
+            "from the CSV. State collapses to a single cell at z_bar[y_1] "
+            "(state_grid_sizes=(1,), n_state_quad_nodes=(1,)), so the real "
+            "bill rate is constant at z_bar[y_1] one-period-ahead. Yields "
+            "the textbook Merton / Markowitz myopic asset demand; used as "
+            "the no-predictability benchmark against which hedging demand "
+            "in the headline Full System is measured."
+        ),
+        builder_name="build_real_iid_var_config",
+        state_names=("y_1",),
+    ),
 }
 
 
@@ -83,6 +101,14 @@ _SYSTEM_ALIASES = {
     "all": "full",
     "cape_spr_y_1": "full",
     "cape_spr_y1": "full",
+    # iid / Merton counterfactual (System 1 backbone + Phi=0 + sample-cov returns)
+    "iid": "iid",
+    "iid_real": "iid",
+    "iid_returns": "iid",
+    "no_predictability": "iid",
+    "myopic": "iid",
+    "merton": "iid",
+    "ccv_constant": "iid",
 }
 
 
@@ -92,7 +118,11 @@ _SYSTEM_ALIASES = {
 # that must be fixed at the call site rather than silently re-routed to
 # a same-numbered new-model system that has different state variables.
 _RETIRED_SYSTEM_CODES = frozenset({
-    "i", "system_i", "iid", "iid_returns", "no_predictability",
+    # Old Roman System I (4-axis nominal iid benchmark) is retired. The
+    # codes "iid" / "iid_returns" / "no_predictability" / "myopic" are
+    # NOT retired — they now alias the new real-yields "iid" spec, which
+    # is built on the System 1 backbone with Phi=0 and sample-cov returns.
+    "i", "system_i",
     "ii", "system_ii", "rtb_y1", "rtb_y_1",
     "iii", "system_iii", "no_cy", "rtb_spr_y1", "rtb_spread_y1", "rate_side",
     "iv", "system_iv", "baseline", "full_var", "full_predictability",
@@ -285,6 +315,18 @@ def prepare_predictability_system(
         observed_state_names,
         template_state_names=template_state_names,
     )
+
+    if spec.code == "iid":
+        # iid counterfactual: collapse the state axis to a single cell at
+        # z_bar[y_1]. The state-quadrature integration is trivial (one zero
+        # node, weight 1) so the next-period state stays at z_bar in
+        # expectation and in realization. Combined with Phi=0 from the
+        # builder, log_R_bill = z_bar[y_1] is constant across all periods,
+        # ages, and paths — the canonical Merton / Markowitz benchmark.
+        disc_config = disc_config._replace(
+            state_grid_sizes=(1,),
+            n_state_quad_nodes=(1,),
+        )
 
     return {
         "system_code": spec.code,

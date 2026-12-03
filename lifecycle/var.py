@@ -15,10 +15,6 @@ Dependencies: numpy, pandas (for CSV), statsmodels (for unrestricted VAR)
 import numpy as np
 
 
-# =============================================================================
-# VAR PARTITION (GENERIC)
-# =============================================================================
-
 def _validate_partition_inputs(Phi_full, Omega_full, z_bar, state_idx, ret_idx):
     n = len(z_bar)
     if Phi_full.shape != (n, n):
@@ -144,10 +140,6 @@ def partition_var(Phi_full, Omega_full, z_bar, state_idx, ret_idx, variable_name
 
     return parts
 
-
-# =============================================================================
-# VAR ESTIMATION (RESTRICTED OR UNRESTRICTED)
-# =============================================================================
 
 def _load_var_dataset(csv_path, columns):
     import pandas as pd
@@ -290,6 +282,92 @@ def estimate_restricted_var1_from_csv(csv_path, columns, state_indices, trend="c
     )
 
 
+def estimate_restricted_eh_var1_from_csv(
+    csv_path, columns, state_indices, xb_index, trend="c"
+):
+    """
+    EH-coherent restricted VAR for theta=0.
+
+    Identical to the restricted estimator for all equations except the bond
+    excess return (xb), where the EH construction implies zero conditional
+    mean in population. The following restrictions are imposed on xb:
+
+      - z_bar[xb] = 0  (population mean forced to zero, not the sample mean)
+      - Phi[xb, :] = 0  (no predictability; xb_{t+1} = v_{xb,t+1})
+
+    Sigma is re-estimated with xb residuals equal to raw xb_{t+1} values
+    (since E[xb]=0 is assumed), so Sigma[xb, xb] is the raw second moment
+    of xb rather than the centered variance. Cross-covariances Sigma[xb, k]
+    are also uncentered on the xb side.
+
+    All other equations use the standard restricted constrained estimator:
+    lagged state columns only, z_bar pinned to sample mean.
+
+    Why: under theta=0 the long bond yield equals the EH average of expected
+    log short rates, so by iterated expectations E_t[xb_{t+1}] = 0 exactly in
+    population (see probe _probe_eh_coherence_theta0.py for diagnostics).
+    """
+    import pandas as pd
+
+    data = _load_var_dataset(csv_path=csv_path, columns=columns)
+    n = len(columns)
+    xb_idx = int(xb_index)
+    state_idx = np.asarray(state_indices, dtype=int)
+
+    # Pin z_bar to sample mean for all variables except xb, which is 0.
+    z_bar = data.mean(axis=0).to_numpy()
+    z_bar[xb_idx] = 0.0
+
+    # Demean: xb column is raw (subtracted by 0), others centered at sample mean.
+    Z = data.to_numpy() - z_bar
+    Y = Z[1:, :]
+    X = Z[:-1, :][:, state_idx]
+
+    # OLS for all equations using lagged state columns (restricted estimator).
+    coeffs, _, _, _ = np.linalg.lstsq(X, Y, rcond=None)
+
+    Phi = np.zeros((n, n), dtype=float)
+    for k, j in enumerate(state_idx):
+        Phi[:, j] = coeffs[k, :]
+
+    # Override: xb row is zero by the EH restriction.
+    Phi[xb_idx, :] = 0.0
+
+    # Recover const so implied unconditional mean equals z_bar (which has 0 for xb).
+    const = (np.eye(n) - Phi) @ z_bar
+
+    # Residuals: xb column = raw Y[:, xb_idx] since Phi[xb,:]=0 and z_bar[xb]=0.
+    Y_hat = X @ coeffs
+    Y_hat[:, xb_idx] = 0.0
+    resid = Y - Y_hat
+
+    dof = Y.shape[0] - X.shape[1]
+    if dof <= 0:
+        raise ValueError("Not enough observations for constrained EH VAR estimation")
+    Omega = (resid.T @ resid) / dof
+
+    var_core = {
+        "z_bar": z_bar,
+        "Phi": Phi,
+        "Omega": Omega,
+        "variable_names": list(columns),
+        "const": const,
+        "residual_correlation": _safe_residual_correlation(resid),
+        "equation_r2": _compute_r2_per_equation_demeaned(Y, Y_hat, columns),
+        "estimation": "restricted_eh",
+        "trend": trend,
+        "state_predictor_columns": [columns[i] for i in state_idx],
+    }
+
+    fit_details = {
+        "residuals": resid,
+        "n_obs_effective": Y.shape[0],
+        "dof": dof,
+    }
+
+    return var_core, fit_details, data
+
+
 def build_var_config_from_dataset(
     csv_path,
     columns,
@@ -311,6 +389,8 @@ def build_var_config_from_dataset(
     estimation:
       - "restricted": lagged return variables excluded from all equations
       - "unrestricted": standard full VAR(1) (still constrained z_bar)
+      - "restricted_eh": restricted + EH coherence for xb (Phi[xb,:]=0,
+        z_bar[xb]=0); appropriate for theta=0 CCV nominal datasets
 
     rtb_index_in_state:
       Position of rtb in the state vector when rtb is on the grid (post the
@@ -324,6 +404,14 @@ def build_var_config_from_dataset(
             state_indices=state_indices,
             trend=trend,
         )
+    elif estimation == "restricted_eh":
+        var_core, fit_obj, data = estimate_restricted_eh_var1_from_csv(
+            csv_path=csv_path,
+            columns=columns,
+            state_indices=state_indices,
+            xb_index=return_indices[-1],
+            trend=trend,
+        )
     elif estimation == "unrestricted":
         var_core, fit_obj, data = estimate_var1_from_csv(
             csv_path=csv_path,
@@ -331,7 +419,9 @@ def build_var_config_from_dataset(
             trend=trend,
         )
     else:
-        raise ValueError("estimation must be either 'restricted' or 'unrestricted'")
+        raise ValueError(
+            "estimation must be 'restricted', 'restricted_eh', or 'unrestricted'"
+        )
 
     var_config = {
         **var_core,
@@ -385,10 +475,7 @@ def _read_var_sample_means(csv_path, cols):
     return {c: float(data[c].mean()) for c in cols}
 
 
-# =============================================================================
-# REAL-YIELD VAR BUILDERS  (post 2026-05-08 rebuild)
-# =============================================================================
-# Three systems on the new real-yield CSV with columns
+# Three systems on the real-yield CSV with columns
 #     [cape, spr, y_1, xr, xb]
 #
 # All systems use the same restricted constrained estimator:
@@ -402,7 +489,6 @@ def _read_var_sample_means(csv_path, cols):
 # State ordering convention: the slowest persistent state goes first
 # (cape), the fast-mean-reverting yield-curve refinement target goes last
 # (y_1). System 2 follows the same convention with cape removed.
-# =============================================================================
 
 DEFAULT_CSV_PATH = "data/var_dataset.csv"
 
@@ -499,9 +585,16 @@ def build_real_full_var_config_term_premium_theta(
 def build_real_full_var_config_ccv_nominal_theta(
     theta,
     trend="c",
-    estimation="restricted",
+    estimation=None,
 ):
-    """Full real-yield VAR using a CCV nominal-yield theta dataset."""
+    """Full real-yield VAR using a CCV nominal-yield theta dataset.
+
+    estimation defaults to "restricted_eh" when theta==0 (EH-coherent:
+    Phi[xb,:]=0, z_bar[xb]=0) and "restricted" for all other theta values.
+    Pass estimation explicitly to override this automatic selection.
+    """
+    if estimation is None:
+        estimation = "restricted_eh" if (theta is not None and float(theta) == 0.0) else "restricted"
     csv_path = ccv_nominal_theta_csv_path(theta)
     var_config, fit_obj, data = build_real_full_var_config(
         csv_path=csv_path,
@@ -574,9 +667,96 @@ def build_real_system1_var_config(
     )
 
 
-# =============================================================================
-# HARDCODED FALLBACK PARAMETERS for the FULL system
-# =============================================================================
+def _make_iid_returns_var_config(var_config, data):
+    """Convert a base var_config into the no-predictability iid counterfactual.
+
+    Overrides:
+      Phi          -> zeros everywhere (no AR(1) on the state and no return-
+                      on-state loading; the latter is Phi[ret, state] /
+                      "Phi_21" in the block partition, which carries the
+                      conditional-mean predictability channel in System 1).
+      const        -> z_bar (sample unconditional means; equivalent to
+                      (I - Phi) @ z_bar under Phi = 0).
+      Omega[r,r]   -> sample unconditional Cov(xr, xb) from the same dataset.
+                      NOT the VAR residual: the residual is the conditional
+                      variance after state has done its predictive work,
+                      which understates what the iid agent should see.
+      Omega[s,r]   -> 0 on both sides. Cosmetic with state frozen, but
+                      ensures the projection M = Omega[r,s] Omega[s,s]^-1 = 0
+                      cleanly so Sigma_r_cond = Omega[r,r] (full unconditional
+                      return covariance lives in the residual block).
+      Omega[s,s]   -> left at the base value; state collapses to a single
+                      cell downstream so this is inert.
+
+    Matches CCV's "Constant" / Merton sample-variance benchmark.
+    """
+    cfg = dict(var_config)
+    n = len(cfg["variable_names"])
+    z_bar = np.asarray(cfg["z_bar"], dtype=float).copy()
+    Omega = np.asarray(cfg["Omega"], dtype=float).copy()
+    state_idx = list(cfg["state_indices"])
+    ret_idx = list(cfg["return_indices"])
+
+    ret_names = [cfg["variable_names"][i] for i in ret_idx]
+    sample_cov_ret = np.cov(data[ret_names].to_numpy().T, ddof=1)
+
+    Omega[np.ix_(ret_idx, ret_idx)] = sample_cov_ret
+    Omega[np.ix_(state_idx, ret_idx)] = 0.0
+    Omega[np.ix_(ret_idx, state_idx)] = 0.0
+
+    cfg["Phi"] = np.zeros((n, n), dtype=float)
+    cfg["Omega"] = Omega
+    cfg["const"] = z_bar.copy()
+    cfg["max_abs_return_lag_coeff"] = 0.0
+    cfg["estimation"] = cfg["estimation"] + "_iid"
+
+    # Verification asserts at construction time (see CCV-Constant spec).
+    assert np.allclose(cfg["Phi"], 0.0), \
+        "Phi must be zero everywhere — including Phi[ret, state] (Phi_21)"
+    assert np.allclose(cfg["const"], cfg["z_bar"]), \
+        "const must equal z_bar under Phi = 0"
+    assert np.allclose(
+        cfg["Omega"][np.ix_(ret_idx, ret_idx)], sample_cov_ret, atol=1e-10
+    ), "Omega[ret, ret] must be sample unconditional covariance, not VAR residual"
+    assert np.allclose(cfg["Omega"][np.ix_(state_idx, ret_idx)], 0.0)
+    assert np.allclose(cfg["Omega"][np.ix_(ret_idx, state_idx)], 0.0)
+
+    return cfg
+
+
+def build_real_iid_var_config(
+    csv_path=DEFAULT_CSV_PATH,
+    trend="c",
+    estimation="restricted",
+):
+    """iid (Merton / CCV-Constant) no-predictability counterfactual.
+
+    Built on the System 1 backbone (state = (y_1,), returns = (xr, xb)),
+    then post-processed by `_make_iid_returns_var_config` to strip all
+    predictability:
+
+      - Phi = 0 everywhere -> no AR(1) on y_1 and no return-on-y_1 loading.
+      - const = z_bar      -> intercepts pinned to sample unconditional means.
+      - Omega[r,r] = sample unconditional Cov(xr, xb) from the CSV.
+      - Omega[s,r] = Omega[r,s] = 0.
+
+    State is collapsed to a single cell at z_bar[y_1] downstream by
+    `lifecycle.predictability_ablation.prepare_predictability_system`
+    (which sets state_grid_sizes=(1,) and n_state_quad_nodes=(1,) when
+    spec.code == "iid"). With the state pinned, log_R_bill = z_bar[y_1]
+    is constant across periods, ages, and paths, so the real bill is
+    genuinely one-period riskless — the canonical Merton / Markowitz
+    benchmark, cleaner than CCV's first system (which has a risky
+    nominal bill).
+    """
+    var_config, fit_obj, data = build_real_system1_var_config(
+        csv_path=csv_path, trend=trend, estimation=estimation,
+    )
+    var_config = _make_iid_returns_var_config(var_config, data)
+    return var_config, fit_obj, data
+
+
+# Hardcoded fallback parameters for the FULL system.
 # Estimated from data/var_dataset.csv (1920-2011, T=92) under the AR(1)-matched
 # 10-year RLONG real-yield baseline. January t yields use inflation information
 # through December t-1. The baseline bond leg is a 10-year constant-duration
@@ -588,7 +768,6 @@ def build_real_system1_var_config(
 #   Restrictions    : §2.2.r (lagged xr, xb -> 0) + §2.2.μ (mean-pinned)
 #   Stationarity    : max |eig(Phi)| = 0.9296
 #   R2 by equation  : cape=0.80, spr=0.37, y_1=0.65, xr=0.10, xb=0.13
-# =============================================================================
 
 _FULL_COLS  = ["cape", "spr", "y_1", "xr", "xb"]
 _STATE_IDX  = [0, 1, 2]

@@ -1,0 +1,84 @@
+\begin{table}[!t]
+\vspace*{-1.5cm}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{0.85}
+\caption{VAR(1) Estimates by Term Premium Intensity ($\lambda$)}
+\label{tab:var_estimates}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}} l c c c c c c}
+\toprule
+\specialrule{\heavyrulewidth}{1.5pt}{2pt}
+ & \multicolumn{5}{c}{Predictor variables} & \\
+\cmidrule(lr){2-6}
+ & cape$_{\mathrm{t}}$ & spr$_{\mathrm{t}}$ & y\_1$_{\mathrm{t}}$ & xr$_{\mathrm{t}}$ & xb$_{\mathrm{t}}$ & $R^2$ \\
+\midrule
+\multicolumn{7}{c}{\textbf{Panel: $\lambda = 0$}} \\
+\midrule
+cape$_{\mathrm{t+1}}$ & $\phantom{-}0.876$$^{\ast}$ & $-1.293$\phantom{$^{\ast}$} & $-0.363$\phantom{$^{\ast}$} & -- & -- & $0.800$ \\[-2pt]
+ & $[0.555,\,0.850]$ & $[-55.602,\,37.395]$ & $[-41.910,\,28.968]$ &  &  & \\[3pt]
+spr$_{\mathrm{t+1}}$ & $-0.002$\phantom{$^{\ast}$} & $\phantom{-}0.466$\phantom{$^{\ast}$} & $-0.108$$^{\ast}$ & -- & -- & $0.451$ \\[-2pt]
+ & $[-0.009,\,0.006]$ & $[-1.353,\,0.412]$ & $[-1.372,\,-0.129]$ &  &  & \\[3pt]
+y\_1$_{\mathrm{t+1}}$ & $\phantom{-}0.004$\phantom{$^{\ast}$} & $\phantom{-}0.620$$^{\ast}$ & $\phantom{-}1.075$$^{\ast}$ & -- & -- & $0.649$ \\[-2pt]
+ & $[-0.007,\,0.012]$ & $[0.352,\,2.490]$ & $[0.855,\,2.391]$ &  &  & \\[3pt]
+xr$_{\mathrm{t+1}}$ & $\phantom{-}0.116$$^{\ast}$ & $\phantom{-}0.364$\phantom{$^{\ast}$} & $-1.185$\phantom{$^{\ast}$} & -- & -- & $0.100$ \\[-2pt]
+ & $[0.031,\,0.214]$ & $[-22.905,\,32.763]$ & $[-18.444,\,22.593]$ &  &  & \\[3pt]
+xb$_{\mathrm{t+1}}$ & -- & -- & -- & -- & -- & -- \\[-2pt]
+ &  &  &  &  &  & \\
+\addlinespace[2pt]
+\multicolumn{7}{l}{$\max\,|\mathrm{eig}(\Phi)| = 0.930$} \\
+\cmidrule(lr){1-7}
+\multicolumn{7}{l}{Residual correlations} \\
+cape & $\phantom{-}1.00$ &  &  &  &  & \\
+spr & $\phantom{-}0.14$ & $\phantom{-}1.00$ &  &  &  & \\
+y\_1 & $-0.09$ & $-0.97$ & $\phantom{-}1.00$ &  &  & \\
+xr & $-0.98$ & $-0.15$ & $\phantom{-}0.10$ & $\phantom{-}1.00$ &  & \\
+xb & $\phantom{-}0.02$ & $\phantom{-}0.81$ & $-0.93$ & $-0.03$ & $\phantom{-}1.00$ & \\
+\midrule
+\multicolumn{7}{c}{\textbf{Panel: $\lambda = 0.5$}} \\
+\midrule
+cape$_{\mathrm{t+1}}$ & $\phantom{-}0.876$$^{\ast}$ & $-0.738$\phantom{$^{\ast}$} & $-0.072$\phantom{$^{\ast}$} & -- & -- & $0.800$ \\[-2pt]
+ & $[0.555,\,0.850]$ & $[-7.473,\,6.112]$ & $[-5.460,\,3.343]$ &  &  & \\[3pt]
+spr$_{\mathrm{t+1}}$ & $-0.003$\phantom{$^{\ast}$} & $\phantom{-}0.606$$^{\ast}$ & $-0.004$\phantom{$^{\ast}$} & -- & -- & $0.373$ \\[-2pt]
+ & $[-0.009,\,0.006]$ & $[0.062,\,0.667]$ & $[-0.292,\,0.114]$ &  &  & \\[3pt]
+y\_1$_{\mathrm{t+1}}$ & $\phantom{-}0.004$\phantom{$^{\ast}$} & $\phantom{-}0.354$\phantom{$^{\ast}$} & $\phantom{-}0.936$$^{\ast}$ & -- & -- & $0.649$ \\[-2pt]
+ & $[-0.007,\,0.012]$ & $[-0.036,\,0.736]$ & $[0.546,\,1.075]$ &  &  & \\[3pt]
+xr$_{\mathrm{t+1}}$ & $\phantom{-}0.116$$^{\ast}$ & $\phantom{-}0.208$\phantom{$^{\ast}$} & $-1.267$\phantom{$^{\ast}$} & -- & -- & $0.100$ \\[-2pt]
+ & $[0.031,\,0.214]$ & $[-3.628,\,4.762]$ & $[-3.550,\,1.786]$ &  &  & \\[3pt]
+xb$_{\mathrm{t+1}}$ & $-0.013$\phantom{$^{\ast}$} & $\phantom{-}1.117$\phantom{$^{\ast}$} & $\phantom{-}0.449$\phantom{$^{\ast}$} & -- & -- & $0.046$ \\[-2pt]
+ & $[-0.028,\,0.015]$ & $[-0.213,\,2.484]$ & $[-0.385,\,1.391]$ &  &  & \\
+\addlinespace[2pt]
+\multicolumn{7}{l}{$\max\,|\mathrm{eig}(\Phi)| = 0.930$} \\
+\cmidrule(lr){1-7}
+\multicolumn{7}{l}{Residual correlations} \\
+cape & $\phantom{-}1.00$ &  &  &  &  & \\
+spr & $\phantom{-}0.16$ & $\phantom{-}1.00$ &  &  &  & \\
+y\_1 & $-0.09$ & $-0.92$ & $\phantom{-}1.00$ &  &  & \\
+xr & $-0.98$ & $-0.17$ & $\phantom{-}0.10$ & $\phantom{-}1.00$ &  & \\
+xb & $-0.04$ & $\phantom{-}0.49$ & $-0.79$ & $\phantom{-}0.03$ & $\phantom{-}1.00$ & \\
+\midrule
+\multicolumn{7}{c}{\textbf{Panel: $\lambda = 1$}} \\
+\midrule
+cape$_{\mathrm{t+1}}$ & $\phantom{-}0.876$$^{\ast}$ & $-0.516$\phantom{$^{\ast}$} & $\phantom{-}0.044$\phantom{$^{\ast}$} & -- & -- & $0.800$ \\[-2pt]
+ & $[0.555,\,0.850]$ & $[-4.327,\,3.640]$ & $[-3.458,\,2.001]$ &  &  & \\[3pt]
+spr$_{\mathrm{t+1}}$ & $-0.003$\phantom{$^{\ast}$} & $\phantom{-}0.662$$^{\ast}$ & $\phantom{-}0.056$\phantom{$^{\ast}$} & -- & -- & $0.374$ \\[-2pt]
+ & $[-0.010,\,0.007]$ & $[0.246,\,0.695]$ & $[-0.155,\,0.182]$ &  &  & \\[3pt]
+y\_1$_{\mathrm{t+1}}$ & $\phantom{-}0.004$\phantom{$^{\ast}$} & $\phantom{-}0.248$\phantom{$^{\ast}$} & $\phantom{-}0.880$$^{\ast}$ & -- & -- & $0.649$ \\[-2pt]
+ & $[-0.007,\,0.012]$ & $[-0.018,\,0.494]$ & $[0.518,\,0.906]$ &  &  & \\[3pt]
+xr$_{\mathrm{t+1}}$ & $\phantom{-}0.116$$^{\ast}$ & $\phantom{-}0.145$\phantom{$^{\ast}$} & $-1.300$\phantom{$^{\ast}$} & -- & -- & $0.100$ \\[-2pt]
+ & $[0.031,\,0.214]$ & $[-2.103,\,2.808]$ & $[-2.728,\,0.624]$ &  &  & \\[3pt]
+xb$_{\mathrm{t+1}}$ & $-0.010$\phantom{$^{\ast}$} & $\phantom{-}1.505$$^{\ast}$ & $\phantom{-}0.406$\phantom{$^{\ast}$} & -- & -- & $0.129$ \\[-2pt]
+ & $[-0.036,\,0.018]$ & $[0.355,\,2.634]$ & $[-0.167,\,1.130]$ &  &  & \\
+\addlinespace[2pt]
+\multicolumn{7}{l}{$\max\,|\mathrm{eig}(\Phi)| = 0.930$} \\
+\cmidrule(lr){1-7}
+\multicolumn{7}{l}{Residual correlations} \\
+cape & $\phantom{-}1.00$ &  &  &  &  & \\
+spr & $\phantom{-}0.18$ & $\phantom{-}1.00$ &  &  &  & \\
+y\_1 & $-0.09$ & $-0.88$ & $\phantom{-}1.00$ &  &  & \\
+xr & $-0.98$ & $-0.18$ & $\phantom{-}0.10$ & $\phantom{-}1.00$ &  & \\
+xb & $-0.09$ & $\phantom{-}0.12$ & $-0.58$ & $\phantom{-}0.08$ & $\phantom{-}1.00$ & \\
+\bottomrule
+\end{tabular*}
+\par\vspace{4pt}\noindent\parbox{\textwidth}{\footnotesize \textit{Notes:} Point estimates with 90\% bootstrap percentile interval $[p_{05},\,p_{95}]$ in square brackets. Stationary block bootstrap (Politis and Romano 1994) of the annual primitive panel, mean block length 8, paired across $\lambda$. $B = 1000$ draws under the headline (conditional AR(1)) specification. Estimation sample: 1920--2011 ($T = 92$). $^{\ast}$ marks coefficients whose 90\% interval excludes zero. $\max\,|\mathrm{eig}(\Phi)|$ is the largest absolute eigenvalue of $\Phi$; stationarity requires $< 1$. Dashed entries (--) are zero by restriction: lagged-return columns ($\mathrm{xr}_{\mathrm{t}}$, $\mathrm{xb}_{\mathrm{t}}$) are excluded from every equation; at $\lambda = 0$ the xb equation is restricted to zero by EH-coherence ($\mathbb{E}_t[\mathrm{xb}_{t+1}] = 0$ in population). For persistent state coefficients, block-bootstrap percentile intervals may lie below the full-sample estimate because block joins attenuate persistence in finite samples.}
+\end{table}

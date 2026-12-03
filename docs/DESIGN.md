@@ -23,7 +23,7 @@ thin orchestration notebook. The current source-of-truth layout is:
   survival probabilities
 - `precompute.py` -- `build_model()` factory and `Precompute` container for all
   discretized arrays consumed by the solver
-- `solver.py` -- Numba-accelerated backward induction solver (EGM + 2D Newton)
+- `solver.py` -- JAX backward induction solver (EGM + 2D Newton, unconstrained)
 - `diagnostics.py` -- pre-solve calibration reports and targeted Newton failure analysis
 - `main.ipynb` -- orchestration notebook that imports the modules
   above and runs the end-to-end workflow
@@ -91,7 +91,7 @@ yield y_bar = y_1 + spr. Under the active baseline, b_bar=10 and spr is the
 Shiller RLONG 10-year real spread. Uses discrete compounding (1+y)^{-k} to
 match the codebase convention.
 
-**Calibration:** `gamma = 5`, `beta = 0.96`, `b_bar = 10`, `delta = DELTA_BEQUEST`.
+**Calibration:** `gamma = 5`, `beta = 0.96`, `b_bar = 10`, `delta = DELTA_BEQUEST` (module-level constant = 0.005; the canonical solver overrides this to 0.0 via `CANONICAL_SOLVER.delta_bequest=0.0`).
 
 ### 1.1b Earnings-Dependent Mortality
 
@@ -198,14 +198,16 @@ Income timing at the working-retirement boundary:
       Y_{t+1} = disposable_income(exp(f(age_{t+1}) + z_{t+1} + eps_{t+1}))
       where f(age) = b0 + b1*age + b2*age^2/10 + b3*age^3/100
   - Last working year (age_t = retire_age - 1 = 66):
-      Same as working -- Y_{t+1} is the agent's final labor income paycheck.
       z transitions one last time; the realized z_{t+1} determines pension
-      for all subsequent periods.
+      for all subsequent periods. The next-period income Y_{t+1} is the
+      first pension payment, computed at the realized z_{t+1}; no transitory
+      shock is drawn on this transition.
   - Retirement (age_t >= retire_age):
       z is frozen (no transitions, no transitory shocks).
       Y_{t+1} = pension(z), where z is the state carried from retirement entry.
-  - Consequence: first pension payment arrives at age retire_age + 1 (= 68).
-    At age retire_age (= 67), cash-on-hand includes the final labor income.
+  - Consequence: last labor income paycheck enters cash-on-hand at age
+    retire_age - 1 (= 66); first pension payment enters cash-on-hand at
+    age retire_age (= 67).
 
   Treatment of z differs between solver and simulation:
   - Solver: z is discrete (n_z grid points). E[V(z')] is computed via
@@ -215,9 +217,10 @@ Income timing at the working-retirement boundary:
   - Simulation: z is continuous (float64). Each period draws a continuous
     eta from the mixture, computes z' = rho*z + eta (clamped to grid
     bounds), and interpolates policies at the continuous z' value.
-    Income and pension are computed directly from continuous z (not
-    from precomputed tables), avoiding interpolation error in the
-    nonlinear tax function.
+    Working-age disposable income is computed directly from continuous z
+    via the progressive tax schedule (no interpolation in the nonlinear
+    tax function). Retirement pension is read by linear interpolation of
+    the precomputed `pension_at_z_grid` table at the continuous z.
 ```
 
 ### 1.4 Labor Income Process
@@ -309,9 +312,10 @@ uncapped `exp(z)`-based scheme would produce.
 
 **Timing.** The last `z` transition occurs between `retire_age - 1` and
 `retire_age` (age 66 -> 67); the realized `z` at 67 determines the pension
-for all subsequent periods. The working-age solver handles age 66 (last
-labor income at 67), and the retirement solver handles ages 67+ (first
-pension payment at 68).
+for all subsequent periods. The work-to-retirement boundary at age 66 is
+solved by a dedicated boundary kernel that supplies pension at the
+realized `z_{t+1}` as the next-period income; the retirement solver
+handles ages 67 onward.
 
 **Implementation:**
 - `compute_pension_after_tax(z_grid, avg_det)` in `model.py` -- applies the
@@ -471,9 +475,6 @@ E_{v^s}[mu_r] = Phi_0_ret + Phi_21 @ s_i     for each i
 M[xb, y_1]  = -6.96    (100bp state innovation in y_1 -> -7.0pp xb)
 M[xb, spr]  = -6.83    (100bp state innovation in spr -> -6.8pp xb)
 M[xr, cape] = -0.94    (state innovation covariance with stock returns)
-
-Variance explained by state conditioning:
-  xr: 93.2%   xb: 98.0%
 ```
 
 ### 2.5 Residual Return Variance and 3D Return Quadrature
@@ -500,11 +501,6 @@ R_bond[k_r]  = R_bill * exp(mu_xb + ret_nodes[k_r, 1])
 
 **Critical invariant:** all three returns for a single period use the SAME
 return quadrature node k_r -- they are components of one joint draw.
-
-**Residual return std (after conditioning):**
-```
-xr: 4.82%   xb: 0.85%
-```
 
 `Sigma_r_cond` is stored on the model object and used directly by the
 return-quadrature constructor.
@@ -550,9 +546,8 @@ class LifecyclePortfolioModel(NamedTuple):
     """Model specification with generic state-return partition."""
 
     # === PREFERENCES ===
-    u: Callable               # CRRA utility function
-    u_prime: Callable         # Marginal utility
-    u_prime_inv: Callable     # Inverse marginal utility
+    # Note: utility functions are NOT fields. crra_u / crra_uprime /
+    # crra_uprime_inv are module-level functions in model.py:273-283.
     beta: float               # Discount factor (0.96 annual)
     gamma: float              # CRRA risk aversion (5.0)
 
@@ -594,11 +589,16 @@ class LifecyclePortfolioModel(NamedTuple):
     M: np.ndarray             # (2, 3) conditioning matrix = Sigma_rs @ Sigma_ss^{-1}
     Sigma_r_cond: np.ndarray  # (2, 2) residual return covariance
 
-    y_1_index_in_state: int       # Index of y_1 within state vector (= 2)
-    spr_index_in_state: int       # Index of spr within state vector (= 1)
-
-    constrained: bool             # True = no short-selling/leverage
+    y_1_index_in_state: int | None  # Index of y_1 within state vector (= 2)
+    spr_index_in_state: int | None  # Index of spr within state vector (= 1)
+    rtb_index_in_state: int | None  # None in real-yields pivot (no separate rtb axis)
+    y_1_scalar_fallback: float | None  # Required iff y_1_index_in_state is None
+    spr_scalar_fallback: float | None  # Required iff spr_index_in_state is None
 ```
+
+Note: the `constrained` bool field was removed in the JAX rewrite. Portfolio constraints
+(no short-selling) are now a design property of the solver, not a model field.
+The JAX canonical solver is unconstrained (no simplex projection).
 
 The refactor cleanly separates the **economic model** from the **numerical tuning**.
 `LifecyclePortfolioModel` is immutable and reusable across discretizations; grid design
@@ -620,11 +620,22 @@ disc_config = DiscretizationConfig(
     n_state_quad_nodes=3,  # GH order per state dimension for state innovation quadrature
 )
 
-solver_config = SolverConfig(
-    tol=1e-7,
-    max_iter=20,
-    init_alpha_s=0.1,
-    init_alpha_b=0.4,
+# NOTE: this is an ILLUSTRATIVE example showing field names. The production
+# canonical values differ:
+#   state_n_stds=(3.0, 3.0, 3.0)   (was 2.0; bumped per DISCRETIZED_VAR_FIDELITY_AUDIT)
+#   n_eps_nodes=4                   (not 5)
+#   n_ret_nodes_1d=(4, 4)           (not scalar 2; per-axis tuple for 16 joint nodes)
+#   n_state_quad_nodes=(3, 3, 5)    (K-bump on y_1 axis for bond-return accuracy)
+# See CANONICAL_DISC in configs/_canonical.py for the authoritative production values.
+
+solver_config = SolverConfig(   # canonical values from CANONICAL_SOLVER
+    tol=1e-6,
+    max_iter=8000,
+    init_alpha_s=0.85,
+    init_alpha_b=0.44,
+    use_line_search=True,
+    delta_bequest=0.0,
+    gather_precision="f32",
 )
 ```
 
@@ -661,8 +672,7 @@ def bequest_marginal_inv(mu, A, gamma, b_bar, delta=DELTA_BEQUEST):
 ```python
 create_utility_functions(gamma)          # Returns u, u_prime, u_prime_inv
 mixture_cdf(x, p, mu1, sigma1, mu2, sigma2)
-disposable_income_working(y_gross)       # Progressive tax on labor income (vectorized)
-scalar_disposable_income(y_gross)        # Same schedule, scalar float -- Numba-callable
+disposable_income_working(y_gross)       # Progressive tax on labor income (model.py:394)
 compute_pension_after_tax(z_grid, avg_det)  # SSA PIA on AIME = min(exp(z)*avg_det, 2.5)
 ```
 
@@ -671,9 +681,12 @@ compute_pension_after_tax(z_grid, avg_det)  # SSA PIA on AIME = min(exp(z)*avg_d
 The workflow from raw data to model:
 
 ```python
-# Step 1: Estimate annual VAR from CSV (restricted, mean-pinned)
+# Step 1: Estimate annual VAR from CSV (restricted, mean-pinned).
+# The active canonical uses the EH-lambda dataset; resolve_var_csv_path()
+# returns the correct path given TERM_PREMIUM_THETA and TERM_PREMIUM_DATASET.
+from configs._canonical import resolve_var_csv_path
 var_config, fit_details, data = build_real_full_var_config(
-    csv_path="data/var_dataset.csv"
+    csv_path=resolve_var_csv_path()   # e.g. "data/real_eh_lambda_scaling/var_dataset_lambda_1p00.csv"
 )
 # columns = ['cape', 'spr', 'y_1', 'xr', 'xb']
 # state_indices = [0, 1, 2]    (cape, spr, y_1)
@@ -689,7 +702,7 @@ disc_config = DiscretizationConfig(
     n_z=11,
     n_eps_nodes=5,
 )
-pc = Precompute(model, disc_config=disc_config)
+pc = build_precompute(model, disc_config=disc_config)
 
 # Step 4: Optional calibration report
 diagnose_all_pre(model, pc)
@@ -706,13 +719,18 @@ C_mat, S_mat, B_mat, diagnostics = run_lifecycle_solver(
 (`_Z_BAR`, `_PHI`, `_OMEGA`). These are annual estimates from the 1920-2011
 AR(1)-matched 10-year RLONG baseline.
 
-**Key annual parameter values:**
+**Key annual parameter values (active canonical: `data/real_eh_lambda_scaling/var_dataset_lambda_1p00.csv`):**
 
 ```
-z_bar = [-2.72744, +0.00718, +0.02023, +0.05184, +0.00614]
+z_bar = [-2.72744, +0.00718, +0.02023, +0.04826, +0.00614]
         [ cape,     spr,      y_1,      xr,       xb      ]
 
-Annual means: cape=-2.73  spr=0.72%  y_1=2.02%  xr=5.18%  xb=0.61%
+Annual means: cape=-2.73  spr=0.72%  y_1=2.02%  xr=4.83%  xb=0.61%
+
+Note: the hardcoded fallback (build_real_full_var_config_hardcoded(), same
+1920-2011 sample but without EH-lambda adjustment) has xr mean = +5.18%.
+The active lambda=1.00 dataset has xr mean = +4.83% due to the EH excess-
+return decomposition applied to xb construction, which shifts xr slightly.
 
 Annual Phi_11 diagonal (state persistence):
   cape: 0.876   spr: 0.662   y_1: 0.880
@@ -738,35 +756,15 @@ def rouwenhorst_univariate(N, mu, rho, sigma):
     """
 ```
 
-#### 3.5.2 Rouwenhorst Multivariate
+#### 3.5.2 Rouwenhorst Kronecker Fallback
 
-```python
-def rouwenhorst_multivariate(N_vec, mu, Phi, Sigma, method='independent'):
-    """
-    Multivariate Rouwenhorst for VAR(1). Uses independent marginal
-    discretization per dimension (Kronecker product transition matrix).
-    method='independent': uses only diagonal(Phi_11) per marginal.
-
-    Returns: (state_grids, Pi_state, state_indices)
-    """
-```
-
-Called on the 3D state sub-VAR (not the full 6D system):
-
-```python
-state_grids, Pi_state, state_indices = rouwenhorst_multivariate(
-    N_vec=[5, 5, 5],               # 125 joint states
-    mu=model.Phi_0_state,          # (3,) annual state intercepts
-    Phi=model.Phi_11,              # (3,3) annual state persistence
-    Sigma=np.linalg.cholesky(model.Sigma_ss)  # (3,3) annual Cholesky
-)
-```
-
-**Note:** The independence method uses only `diag(Phi_11)` per marginal grid,
-ignoring off-diagonal cross-persistence. This only affects grid coverage, not
-transition accuracy -- the solver uses Gauss-Hermite quadrature for state
-transitions, which handles the full covariance structure exactly. The Rouwenhorst
-grid is retained for policy function storage and interpolation.
+`_independence_rouwenhorst_pi(N_vec, Phi, Sigma_innov)` builds a
+Kronecker-product Rouwenhorst transition using only `diag(Phi)` per marginal
+(off-diagonal cross-persistence is ignored). It is internal to
+`discretization.py` and is invoked inside `build_state_grid` to produce the
+fallback `Pi_state` array. The solver does not use this transition matrix at
+runtime -- it uses Gauss-Hermite quadrature on the joint state innovation,
+which handles the full covariance structure.
 
 #### 3.5.2a build_state_grid (production entry point)
 
@@ -878,7 +876,7 @@ annuity_factors:  (N_state,)      A(y_1, spr, b_bar) for each financial state
 
 # === INCOME PROCESS ===
 z_grid:           (n_z,)          persistent income states (log, mean-zero)
-Pi_z:             (n_z, n_z)      income transition matrix (retained, not used by solver)
+init_z_probs:     (n_z,)          P(z_0=z_grid[i]) under unconditional Gaussian; simulator init only
 eps_nodes:        (n_eps,)        Judd-mixture nodes for transitory shock (n_eps = n_eps_nodes total)
 eps_weights:      (n_eps,)        quadrature weights; sum=1, mean=0 enforced, all > 0
 eta_nodes:        (n_eta,)        Judd-mixture nodes for persistent innovation eta (n_eta = n_eta_nodes total)
@@ -888,9 +886,10 @@ log_det_profile:  (n_age,)        deterministic age-earnings profile f(age)
 avg_det:          float           mean(exp(f(age))) over working ages
 
 # === LOOKUP TABLES ===
-working_income:   (n_age, n_z, n_eps)  after-tax labor income table (simulation; solver computes on the fly)
-pension_after_tax:(n_age, n_z)         after-tax Social Security benefit
-survival_probs_2d:(n_age, n_z)         age- and earnings-dependent survival probabilities
+working_income:        (n_age, n_z, n_eps)             after-tax labor income at (t, z, eps) (simulation)
+working_income_next:   (n_age, n_z, n_eta, n_eps)      next-period after-tax income at z' = rho*z + eta (solver FOC kernel)
+pension_after_tax:     (n_age, n_z)                    after-tax Social Security benefit
+survival_probs_2d:     (n_age, n_z)                    age- and earnings-dependent survival probabilities
 
 # === DIMENSIONS ===
 n_w, n_s, n_z, n_eps, n_age, N_state
@@ -899,7 +898,7 @@ n_w, n_s, n_z, n_eps, n_age, N_state
 #### 3.6.2 Conditional Return Mean Precomputation
 
 ```python
-def _precompute_conditional_returns(self):
+def _precompute_conditional_returns(model, state_grid):
     """
     mu_r[i, j, :] = E[r | s_t=i, s_{t+1}=j]
 
@@ -931,7 +930,7 @@ self.annuity_factors = annuity_factor(_y_1, _spr, model.b_bar)
 #### 3.6.4 Consistency Validation
 
 ```python
-def _validate_state_quadrature(self):
+def _validate_state_quadrature(pc, verbose=True):
     """
     Verify: sum_k w_k * (const_r + A_r @ s_i + M @ v_k) == Phi_0_ret + Phi_21 @ s_i
 
@@ -939,9 +938,9 @@ def _validate_state_quadrature(self):
     """
 ```
 
-`Precompute.__init__()` is also where `mortality.py` is invoked:
+`build_precompute()` is also where `mortality.py` is invoked:
 it calls `calibrate_earnings_dependent_mortality(...)` and stores the resulting
-`survival_probs_2d` on the precompute object, alongside the grids and income tables.
+`survival_probs_2d` on the Precompute object, alongside the grids and income tables.
 
 ### 3.7 diagnostics.py -- Diagnostic Reports and Failure Analysis
 
@@ -999,12 +998,10 @@ V(W, i_s, i_z, t) = max_{c, alpha_s, alpha_b}  u(c)
 
 where:
   a       = W - c                                    savings
-  R_bill  = exp(y_1)                                 real bill return
-  R_s     = R_bill * exp(mu_xr + eps_xr)             real stock return
-  R_b     = R_bill * exp(mu_xb + eps_xb)             real bond return
-  R_port  = alpha_s*R_s + alpha_b*R_b + alpha_bill*R_bill
-  W'      = a * R_port + Y'                          next-period cash-on-hand
-  b(W, A) = b_bar * (W/A)^(1-gamma) / (1-gamma)     bequest utility
+  R_p     = CCV log-wealth portfolio return (see Section 4.4 for the
+            log_R_bill / log_x_s / log_x_b decomposition with Jensen terms)
+  W'      = a * R_p + Y'                             next-period cash-on-hand
+  b(W, A) = b_bar * (max(W,0)/A + delta)^(1-gamma) / (1-gamma)   bequest utility (luxury shift; delta = DELTA_BEQUEST)
 ```
 
 The expectation integrates over:
@@ -1021,26 +1018,24 @@ The expectation integrates over:
 
 ### 4.3 Interpolation and Helper Functions
 
+JAX implementations (all in solver.py, traced via `jax.jit`):
+
 ```python
-@njit
-def fast_interp_1d(x, x_grid, y_grid):
-    """Linear interpolation with binary search.
-    Uses linear extrapolation (nearest-interval slope) beyond grid boundaries."""
+def interp_1d_lin_extrap(x, x_grid, y_grid):   # solver.py:358
+    """Linear interp on sorted grid; linear extrapolation beyond bounds."""
 
-@njit
-def fast_interp_slope_1d(x, x_grid, y_grid):
-    """Slope (MPC) of the piecewise-linear interpolant.
-    Returns nearest interior slope at extrapolation boundaries."""
+def interp_1d_lin_with_slope(x, x_grid, y_grid):  # solver.py:369
+    """Returns (y, dy/dx) from one bracket — used for MPC."""
 
-@njit
-def bracket_state_3d(s0, s1, s2, grids_0, grids_1, grids_2):
-    """Bracket (s0,s1,s2) in the 3D state grid for trilinear interpolation.
-    Returns (lo0, lo1, lo2, f0, f1, f2) with clamping to valid range."""
+def bracket_uniform(z, z_lo, dz, n_z):          # solver.py:381
+    """Bracket z in a uniform grid; returns (iz_lo, frac_z)."""
 
-@njit
-def project_to_triangle(alpha_s, alpha_b):
-    """Project (alpha_stock, alpha_bond) onto feasible region: >=0, sum<=1."""
+def bracket_state_jax(s, axis_grids, shift, L_inv):  # solver.py:410
+    """Transform s to bracket coords for Cholesky-mode state grid."""
 ```
+
+No `project_to_triangle`: the JAX solver is unconstrained (no simplex
+projection). Portfolio Newton uses backtracking line search instead.
 
 ### 4.4 FOC and Jacobian -- Retirement
 
@@ -1055,14 +1050,23 @@ s_next = Phi_0_state + Phi_11 @ s_i + v_k    (trilinearly interpolated)
 mu_r   = const_r + A_r @ s_i + M_v_nodes[k_v]  (conditional return mean)
 ```
 
-For each return residual node k_r:
+For each return residual node k_r, the CCV log-wealth portfolio return is
+assembled from a deterministic real bill yield, an excess stock log-return,
+and an excess bond log-return (see `_ccv_log_return_and_grad`, solver.py:902;
+`_build_step_log_returns`, solver.py:963):
 
 ```
-R_bill = exp(y_1)
-R_s    = R_bill * exp(mu_xr + ret_nodes[k_r, 0])
-R_b    = R_bill * exp(mu_xb + ret_nodes[k_r, 1])
-R_port = alpha_s * R_s + alpha_b * R_b + alpha_bill * R_bill
+log_R_bill = state_grid[i_s][y_1_idx]              deterministic; from current state
+log_x_s    = mu_xs + ret_nodes[k_r, xr_pos]        excess stock log-return
+log_x_b    = mu_xb + ret_nodes[k_r, xb_pos]        excess bond log-return
+r_p        = log_R_bill + a_s*log_x_s + a_b*log_x_b
+             + 0.5*(a_s*sigma2_xr + a_b*sigma2_xb)
+             - 0.5*(a_s^2*sigma2_xr + 2*a_s*a_b*sigma_xrxb + a_b^2*sigma2_xb)
+R_p        = exp(r_p)                              CCV log-wealth gross return
 ```
+The Jensen-correction terms reproduce `E[exp(a_s*log_x_s + a_b*log_x_b)]`
+analytically using the residual return covariance, leaving the quadrature to
+integrate the residual shocks only.
 
 **Annuity factor pricing:** The bequest annuity factor uses the **current** state's
 yields (`annuity_factors[i_s]`), consistent with Catherine (2025, eq. 21-22)
@@ -1078,38 +1082,31 @@ Same structure as retirement, with additional integration over income innovation
 over discrete grid points weighted by `Pi_z[i_z, j_z]`, the inner loop iterates
 over Judd-mixture quadrature nodes `eta_nodes[k_eta]` with weights `eta_weights[k_eta]`.
 For each node, `z_next = rho * z_grid[z_idx] + eta_nodes[k_eta]` is computed and
-bracketed on the z-grid. Consumption policy is interpolated in z by **PCHIP**
-(Fritsch-Carlson, monotonicity-preserving cubic Hermite) on interior intervals
-where the 4-point stencil `[iz_lo-1, iz_lo, iz_lo+1, iz_lo+2]` fits
-(`iz_lo >= 1` and `iz_lo + 2 < n_z`); the first and last z intervals fall back
-to linear. Wealth interpolation is linear on `[iw, iw+1]`; the FOC Jacobian's
-`mpc` is computed as the analytical wealth derivative of the PCHIP interpolant
-(PCHIP evaluated at iw and iw+1, finite-differenced across `dw`), which keeps
-`mpc` exactly consistent with `c_val` even when the slope limiter activates
-asymmetrically. Income is **not** interpolated (see below).
+bracketed on the z-grid. Consumption policy is interpolated **linearly** in z:
+`c_next = (1 - frac_z) * c[iz_lo] + frac_z * c[iz_hi]` where `frac_z` is the
+fractional position within `[z_grid[iz_lo], z_grid[iz_hi]]`. Wealth
+interpolation is linear on `[iw, iw+1]`; the FOC Jacobian's `mpc` is the
+finite-difference slope of the same bilinear interpolant — `(1 - frac_z) *
+slope_zlo + frac_z * slope_zhi` where `slope_z* = (c[iz,iw+1] -
+c[iz,iw]) / dw` — keeping `mpc` exactly consistent with `c_val`. Income is
+**not** interpolated (see below).
 
-**Income computed on the fly (no table interpolation):** Next-period gross income
-
-```
-y_gross = exp( f(t+1) + rho*z_grid[z_idx] + eta_k + eps_j )
-```
-
-is evaluated directly via `scalar_disposable_income(y_gross)` (the scalar,
-Numba-JIT'd companion to the vectorized `disposable_income_working`). This
-replaces the earlier scheme of interpolating the precomputed `working_income`
-table in `z`, which introduced a chord-overshoot bias of ~14-17% between grid
-points because the tax schedule is nonlinear.
-
-To keep the hot loop free of transcendentals, the exponential is factored once
-per FOC call:
+**Income gathered from a precomputed table (no on-the-fly tax evaluation in
+the hot loop):** The FOC kernel reads next-period disposable income from the
+`working_income_next` lookup table (shape `(n_age, n_z, n_eta, n_eps)`), built
+in `precompute._precompute_working_income_next`:
 
 ```
-base_det_z = exp( f(t+1) + rho*z_grid[z_idx] )          # 1 exp (hoisted)
-exp_eta[k] = exp( eta_k )      for k in 0..n_eta-1      # n_eta exps (hoisted)
-exp_eps[j] = exp( eps_j )      for j in 0..n_eps-1      # n_eps exps (hoisted)
-
-y_gross    = base_det_z * exp_eta[k_eta] * exp_eps[i_e]   # inside hot loop: 2 muls
+working_income_next[t, iz, k_eta, i_e]
+    = disposable_income_working( exp( f(t+1) + rho*z_grid[iz] + eta_k + eps_j ) )
 ```
+
+The progressive tax schedule (`disposable_income_working`, model.py:394) is
+applied once at precompute time. The kernel then indexes
+`working_income_next[t+1, z_idx, :, :]` to obtain a `(n_eta, n_eps)` block of
+income realisations per Newton call. Linear z-interpolation is applied to
+next-period CONSUMPTION (not income), with `frac_z` computed from
+`z_next = rho*z + eta_k`.
 
 **Bequest hoist optimization:** The bequest marginal utility (`mu_bequest`, `mup_bequest`)
 depends only on the scenario `(k_v, k_r)` (through `w_inv = s_val * R_p`), not on
@@ -1119,38 +1116,39 @@ loops handle only the alive (`psi * mu_alive`) part.
 
 **Loop structure (after bequest hoist):**
 ```
-precompute exp_eta[k], exp_eps[j], base_det_z    # outside all loops
+gather income_block = working_income_next[t+1, z_idx, :, :]    # (n_eta, n_eps)
 for k_v:                              # state innovation quadrature node
     compute s_next, bracket on 3D grid
     compute mu_r = base_mu_r + M_v_nodes[k_v]
     for k_r:                          # return residual quadrature node
-        compute R_bill, R_s, R_b, R_port
+        compute log_R_bill, log_x_s, log_x_b, R_port (CCV log-wealth)
         bequest accumulators += ...   # once per (k_v, k_r)
-        for k_eta:                    # persistent innovation (GH quadrature)
+        for k_eta:                    # persistent innovation (mixture quadrature)
             z_next = rho * z + eta_nodes[k_eta]
             iz_lo, frac_z = bracket(z_next)       # for consumption policy only
-            det_z_eta = base_det_z * exp_eta[k_eta]
             for i_e:                  # transitory shock
-                y_gross     = det_z_eta * exp_eps[i_e]
-                income_next = scalar_disposable_income(y_gross)
-                interpolate consumption at (iz_lo, frac_z)
+                income_next = income_block[k_eta, i_e]
+                x_next      = s_val * R_port + income_next
+                interpolate consumption at (iz_lo, frac_z, x_next)
                 alive accumulators += ...
 ```
 
 ### 4.6 Newton Portfolio Solver
 
-2D Newton-Raphson for optimal `(alpha_stock, alpha_bond)`. Checks corners (all bills,
-all stocks, all bonds), then edges (two-asset combinations), then interior Newton.
+2D Newton-Raphson for optimal `(alpha_stock, alpha_bond)` — unconstrained (no
+simplex projection). The portfolio FOC and Jacobian are computed by dedicated
+functions and then consumed by the Newton + backtracking line search inside each
+cell solver:
 
 ```python
-@njit(fastmath=True)
-def solve_portfolio_2d_retirement(s_val, z_idx, i_s,
-                                  wealth_grid, c_next_full, pension_next_scalar,
-                                  annuity_factor_is,
-                                  ...
-                                  init_s=0.1, init_b=0.4, tol=1e-7, max_iter=20):
-    """Returns: (opt_alpha_s, opt_alpha_b, euler_sum)"""
+def terminal_foc_jac_ccv(...)   # solver.py:927  — terminal age
+def retirement_foc_jac_ccv(...) # solver.py:1099 — retirement ages
+def working_foc_jac_ccv(...)    # solver.py:1205 — working ages
 ```
+
+These functions return `(foc_vec, jac_mat)` for the 2-element system
+`[dV/d alpha_s, dV/d alpha_b] = 0`. The Newton step is solved via a 2x2
+linear system inside `_solve_retirement_at_cell` / `_solve_working_at_cell`.
 
 #### 4.6.1 Relative Tolerance Scaling
 
@@ -1158,12 +1156,7 @@ All tolerance checks in the Newton solvers use **relative** rather than absolute
 tolerances. The FOCs are sums of `c^{-gamma} * Rex_k` terms, so their natural
 magnitude scales with marginal utility `c^{-gamma}`. With `gamma=5` and small
 consumption, absolute FOC values can reach ~1e+9, making a fixed absolute
-tolerance of 1e-7 impossible to achieve.
-
-**Scale computation.** After the first FOC evaluation (all-bills corner), the
-Euler equation level `e0 = sum * MU * R_bill` provides the natural FOC magnitude.
-The floor of 1.0 ensures the tolerance never becomes tighter than the absolute
-`tol` when FOC values happen to be small.
+tolerance of 1e-7 impossible to achieve (canonical: `tol=1e-6`, see CANONICAL_SOLVER).
 
 ### 4.7 Terminal Condition
 
@@ -1185,17 +1178,19 @@ is independent of savings `a` and consumption `c`. The portfolio is solved
 once per financial state `i_s`, then consumption follows in closed form.
 
 **Return construction.** For each financial state `i_s`, returns are built
-using the same two-layer Gauss-Hermite quadrature as the retirement solver:
+using the same two-layer Gauss-Hermite quadrature as the retirement solver.
+Under the real-yields pivot the bill is deterministic given the current state
+(no rtb return dimension); the return block has n_ret=2 (xr, xb) only:
 
 ```
-base_mu_r = const_r + A_r @ state_grid[i_s]       (3,) unconditional return mean
-mu_r_k    = base_mu_r + M_v_nodes[k_v]             + M @ v^s innovation effect
-R_bill    = exp(mu_r_k[0] + ret_nodes[k_r, 0])     gross real bill return
-R_stock   = R_bill * exp(mu_r_k[1] + ret_nodes[k_r, 1])
-R_bond    = R_bill * exp(mu_r_k[2] + ret_nodes[k_r, 2])
+base_mu_r  = const_r + A_r @ state_grid[i_s]   (2,) unconditional (xr, xb) mean
+mu_r_k     = base_mu_r + M_v_nodes[k_v]          + M @ v^s innovation effect
+log_R_bill = state_grid[i_s][y_1_idx]            deterministic from current state
+log_x_s    = mu_r_k[xr_pos] + ret_nodes[k_r, xr_pos]    excess stock log-return
+log_x_b    = mu_r_k[xb_pos] + ret_nodes[k_r, xb_pos]    excess bond log-return
 ```
 
-where `M_v_nodes = v_nodes @ M'` and `M = Sigma_rs @ inv(Sigma_ss)`.
+where `M_v_nodes = v_nodes @ M.T` and `M = Sigma_rs @ inv(Sigma_ss)` (2x3).
 This factored quadrature correctly reproduces: (i) the unconditional return
 mean `Phi_0_ret + Phi_21 @ s_i`, (ii) the full return covariance `Omega_rr`,
 and (iii) the state-return cross-covariance `Sigma_sr`.
@@ -1208,9 +1203,9 @@ J_kl  = sum_{k_v,k_r} w_v * w_r * (-gamma) * R_port^{-gamma-1} * Rex_k * Rex_l
 ```
 
 The Jacobian is negative definite for gamma > 1 (guaranteed by CRRA concavity
-and R_port > 0 on the simplex), so Newton converges to the unique optimum.
-No scipy dependency; the terminal solver uses the same `@njit` 2D Newton with
-corner/edge/interior pattern as the retirement solver.
+and R_port > 0), so Newton converges to the unique optimum.
+No scipy dependency; the terminal solver uses the same unconstrained 2D Newton
+with backtracking line search as the retirement solver.
 
 **Euler sum.** The FOC loop also accumulates
 `euler_sum = sum w * R_port^{1-gamma} = E[R_port^{1-gamma}]`, used in the
@@ -1233,46 +1228,31 @@ and conditional return distribution).
 
 **Implementation:**
 
-| Function | Role |
-|----------|------|
-| `_build_terminal_quad_returns` | Builds `(Rx_bill, Rx_stock_mult, Rx_bond_mult)` scenario arrays from state quadrature |
-| `compute_terminal_portfolio_foc_jac` | `@njit` FOC + Jacobian + euler_sum, returns 6 values |
-| `solve_portfolio_2d_terminal_constrained_njit` | `@njit` constrained Newton (corner/edge/interior) |
-| `solve_portfolio_unconstrained_terminal_njit` | `@njit` unconstrained Newton with backtracking |
-| `solve_terminal_age` | Loops over `i_s`, calls Newton, applies consumption formula |
+| Function | Location | Role |
+|----------|----------|------|
+| `terminal_foc_jac_ccv` | solver.py:927 | FOC + Jacobian for terminal age portfolio Newton |
+| `_solve_terminal_at_i_s` | solver.py:1480 | Per-cell EGM: calls `terminal_foc_jac_ccv`, recovers c via EGM |
 
 ### 4.8 Period Solvers
 
 #### 4.8.1 Retirement Step
 
 ```python
-@njit(parallel=True)
-def solve_retirement_step(wealth_grid, savings_grid, z_grid, N_state,
-                          c_next_full, pension_1d,
-                          annuity_factors,
-                          ...
-                          gamma, psi_vec, beta, b_bar):
-    """
-    Solve one retirement period using EGM + 2D Newton.
-    Parallelized: prange over i_s (financial state index).
-    psi_vec: (n_z,) survival probs for this age, indexed by z.
-    """
+def _solve_retirement_at_cell(    # solver.py:1532
+    z_idx, i_s, c_next, pension_next_by_z, psi_per_z,
+    ...):
+    """Solve one (z, state) cell at a retirement age via EGM + 2D Newton.
+    Called per cell; vmapped over (z_idx, i_s) by the outer loop."""
 ```
 
 #### 4.8.2 Working Age Step
 
 ```python
-@njit(parallel=True)
-def solve_working_age_step(wealth_grid, savings_grid, z_grid, N_state,
-                           c_next_full, log_det_next,
-                           annuity_factors,
-                           ...
-                           gamma, psi_vec, beta, b_bar):
-    """
-    Solve one working-age period using EGM + 2D Newton.
-    log_det_next: scalar = f(age_{t+1}).
-    psi_vec: (n_z,) survival probs for this age, indexed by z.
-    """
+def _solve_working_at_cell(       # solver.py:1604
+    z_idx, i_s, c_next,
+    ...):
+    """Solve one (z, state) cell at a working age via EGM + 2D Newton.
+    Called per cell; vmapped over (z_idx, i_s) by the outer loop."""
 ```
 
 ### 4.9 Master Solver
@@ -1292,27 +1272,22 @@ If `solver_config` is omitted, the function instantiates `SolverConfig()` intern
 
 ### 4.10 Solver Diagnostics System
 
-The solver collects comprehensive diagnostics via flat counter arrays passed
-through Numba `@njit` functions. Each `i_s` (prange variable) writes to its
-own row in the diagnostic arrays -- no race conditions.
+The solver collects comprehensive diagnostics via arrays accumulated by the
+per-cell JAX functions and aggregated in the outer loop.
 
 #### 4.10.1 Newton Solver Return Values
 
-All Newton solvers return `(alpha_s, alpha_b, euler_sum, exit_code, foc_resid)` where:
+The Newton kernel (`newton_2d_with_line_search`, solver.py:497; dispatches to
+`_newton_fori` / `_newton_while`) returns:
+`(alpha_s, alpha_b, euler_sum, exit_code, err_norm, n_iter, n_backtrack_max)`.
 
 | Exit code | Constant | Meaning |
 |-----------|----------|---------|
-| 0 | EC_TINY_SAVINGS | s_val < 1e-6, trivial all-bills |
-| 1 | EC_CORNER_BILLS | All-bills corner |
-| 2 | EC_CORNER_STOCKS | All-stocks corner |
-| 3 | EC_CORNER_BONDS | All-bonds corner |
-| 4 | EC_EDGE_SB | Stock + bill edge |
-| 5 | EC_EDGE_BB | Bond + bill edge |
-| 6 | EC_EDGE_STOCKBOND | Stock + bond edge |
-| 7 | EC_INTERIOR | Interior Newton converged |
-| 8 | EC_NEWTON_FAIL | Newton hit max_iter |
+| 1 | EC_INTERIOR | Newton converged (err < tol * scale) |
+| 2 | EC_NEWTON_FAIL | Newton hit max_iter without converging |
+| 3 | EC_TINY_SAVINGS | s_val < 1e-6; trivial all-bills assignment |
 
-`foc_resid` is the final FOC norm at exit (0.0 for corners).
+`err_norm` is the final scaled FOC norm at exit.
 
 #### 4.10.2 Output Layers
 
@@ -1350,7 +1325,8 @@ share ranges, EGM monotonicity, and policy sanity checks.
 | `eps_nodes/weights` | (n_eps,) | Judd-mixture for transitory shocks (n_eps = n_eps_nodes total) |
 | `eta_nodes/weights` | (n_eta,) | Judd-mixture for persistent innovation eta (n_eta = n_eta_nodes total) |
 | `log_det_profile` | (n_age,) | Deterministic age-earnings profile f(age) |
-| `working_income` | (n_age, n_z, n_eps) | After-tax labor income (simulation; solver on-the-fly) |
+| `working_income` | (n_age, n_z, n_eps) | After-tax labor income (simulation only) |
+| `working_income_next` | (n_age, n_z, n_eta, n_eps) | After-tax next-period income gathered by the FOC kernel |
 | `pension_after_tax` | (n_age, n_z) | After-tax pension table |
 | `survival_probs_2d` | (n_age, n_z) | Earnings-dependent survival probs |
 
@@ -1369,8 +1345,11 @@ share ranges, EGM monotonicity, and policy sanity checks.
 | `cape` | Log earnings yield: -log(CAPE) | log level | -2.73 |
 | `spr` | Real 10y spread: y_10_real - y_1 | log-yield spread | +0.72% |
 | `y_1` | 1-year real log bill yield/return | annual log return | +2.02% |
-| `xr` | Stock excess log return | annual log excess | +5.18% |
+| `xr` | Stock excess log return | annual log excess | +4.83% |
 | `xb` | 10-year real bond excess log return | annual log excess | +0.61% |
+
+Note: xr mean is from the active canonical `data/real_eh_lambda_scaling/var_dataset_lambda_1p00.csv`.
+The hardcoded fallback (same 1920-2011 sample, no EH-lambda adjustment) has xr mean = +5.18%.
 
 ---
 
@@ -1396,8 +1375,8 @@ concatenated-GH rule at the same `n_*_nodes` settings.)
 
 ### 6.2 Bequest Hoist Optimization
 
-In `compute_foc_jac_working`, the bequest contribution to the FOC and Jacobian
-depends only on the scenario `(k_v, k_r)` (through `w_inv = s_val * R_p`),
+In `working_foc_jac_ccv`, the bequest contribution to the FOC and Jacobian
+depends only on the scenario `(k_v, k_r)` (through `sR_p = s_val * R_p`),
 not on the income dimensions `(k_eta, i_e)`. The bequest terms are accumulated
 once at the `(k_v, k_r)` level, while the inner `(k_eta, i_e)` loops handle only the
 alive contribution (`psi * mu_alive`). This avoids redundant multiply-accumulates,
@@ -1405,8 +1384,9 @@ reducing inner-loop work by ~30%.
 
 ### 6.3 Parallelization
 
-`prange` over `i_s` (financial state index) in both period solvers.
-All quadrature arrays are read-only shared.
+The per-cell functions `_solve_retirement_at_cell` and `_solve_working_at_cell`
+are vmapped over `(z_idx, i_s)` by the outer loop. All quadrature arrays are
+read-only and shared across cells.
 
 ### 6.4 Memory
 
@@ -1416,8 +1396,10 @@ All quadrature arrays are read-only shared.
 | `C_mat` (78 x n_z x N_state x 150) | ~20 MB (n_z=11) | ~55 MB |
 | Total policy (x3) | ~60 MB | ~165 MB |
 
-### 6.5 Numba Compatibility
+### 6.5 JAX Compatibility
 
-All `@njit` functions receive plain NumPy arrays. The Precompute object unpacks
-everything before passing to compiled functions. All arrays are standard float64
-and fully Numba-compatible.
+All JAX-traced functions receive JAX arrays or plain NumPy arrays (auto-converted
+on entry). The Precompute object unpacks everything before passing to the JIT-compiled
+cell solvers. All arrays are standard float64 unless gather_precision="f32" is set,
+in which case the gather + multilinear interpolation runs in fp32 and casts back to
+fp64 before FOC arithmetic.

@@ -17,10 +17,6 @@ import numpy as np
 from typing import NamedTuple, Any
 
 
-# =============================================================================
-# MODEL CLASS
-# =============================================================================
-
 class LifecyclePortfolioModel(NamedTuple):
     """Model specification with generic state-return partition."""
 
@@ -81,10 +77,6 @@ class LifecyclePortfolioModel(NamedTuple):
     spr_scalar_fallback: float | None   # Required iff spr_index_in_state is None; sample mean of spread used by the bequest annuity factor
 
 
-# =============================================================================
-# DISCRETIZATION CONFIG
-# =============================================================================
-
 class DiscretizationConfig(NamedTuple):
     """Discretization choices for grids and quadrature. Passed to Precompute."""
 
@@ -121,16 +113,12 @@ class DiscretizationConfig(NamedTuple):
     state_lobatto_Z: Any = None         # None | float | tuple[None|float, ...]
 
 
-# =============================================================================
-# SOLVER CONFIG
-# =============================================================================
-
 class SolverConfig(NamedTuple):
     """Newton solver numerical choices. Passed to run_lifecycle_solver.
 
     Canonical (unconstrained, JAX, CCV log-wealth) only. The constrained
     Newton, alpha leverage caps, edge/corner solvers, and the simple_clamp
-    wealth-dynamics branch were removed in the JAX rewrite (handoff 2).
+    wealth-dynamics branch are not present in this implementation.
     Surviving fields configure the JAX 2D Newton + line search + EGM scan.
     """
 
@@ -203,7 +191,6 @@ class SolverConfig(NamedTuple):
     # in-distribution policies for downstream interpolation. When False:
     # failed cells keep their cold-init α, and Variant B propagates that
     # scalar forward (cascades).
-    # See docs/handoff/HANDOFF_FAILED_CELL_NEIGHBOR_SEED_2026-05-09.md.
     failure_seed_from_neighbor: bool = True
 
     # --- Cell-axis chunking (single-/multi-device memory bounding) ---
@@ -251,10 +238,6 @@ class SolverConfig(NamedTuple):
     gather_precision: str = "f64"
 
 
-# =============================================================================
-# SOLVE CONTROL
-# =============================================================================
-
 class SolveControl(NamedTuple):
     """Optional non-numerical controls for partial solves and checkpoints."""
 
@@ -265,10 +248,6 @@ class SolveControl(NamedTuple):
     return_partial_on_interrupt: bool = False
     progress_wealth_source: str = "scf_median"
 
-
-# =============================================================================
-# UTILITY FUNCTIONS
-# =============================================================================
 
 def crra_u(c, gamma):
     if gamma == 1.0:
@@ -312,9 +291,7 @@ def create_utility_functions(gamma):
     return u, u_prime, u_prime_inv
 
 
-# =============================================================================
-# BEQUEST UTILITY FUNCTIONS  (Catherine 2025 + De Nardi 2004 luxury shift)
-# =============================================================================
+# Bequest utility functions (Catherine 2025 + De Nardi 2004 luxury shift)
 
 def annuity_factor(y_1, spr, b_bar):
     """
@@ -413,10 +390,6 @@ def bequest_marginal_inv(mu, A, gamma, b_bar, delta=DELTA_BEQUEST):
     inner = (mu_clamped * A / b_bar) ** (-1.0 / gamma) - delta
     return A * np.maximum(inner, 0.0)
 
-
-# =============================================================================
-# TAX AND INCOME FUNCTIONS
-# =============================================================================
 
 def disposable_income_working(y_gross):
     """After-tax labor income using the same progressive schedule as prior model."""

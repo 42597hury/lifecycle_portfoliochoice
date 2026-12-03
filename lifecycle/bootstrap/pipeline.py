@@ -21,10 +21,38 @@ STATE_INDICES = (0, 1, 2)
 RETURN_INDICES = (3, 4)
 XB_INDEX_IN_FINAL = 4
 
+VAR_NAMES = ("cape", "spr", "y1", "xr", "xb")
+STATE_NAMES = ("cape", "spr", "y1")
 
-# =============================================================================
-# AR(1) inflation
-# =============================================================================
+
+def _phi_field_names() -> list[tuple[str, int, int]]:
+    """Return (field_name, i, j) for each state-column entry of Phi."""
+    out = []
+    for i, eqn in enumerate(VAR_NAMES):
+        for j_pos, state in enumerate(STATE_NAMES):
+            out.append((f"Phi_{eqn}_{state}", i, j_pos))
+    return out
+
+
+def _z_bar_field_names() -> list[tuple[str, int]]:
+    return [(f"z_bar_{name}", i) for i, name in enumerate(VAR_NAMES)]
+
+
+def _omega_field_names() -> list[tuple[str, int, int]]:
+    """Return (field_name, i, j) for each unique entry of Omega (i <= j)."""
+    out = []
+    for i, ni in enumerate(VAR_NAMES):
+        for j, nj in enumerate(VAR_NAMES):
+            if j < i:
+                continue
+            out.append((f"Omega_{ni}_{nj}", i, j))
+    return out
+
+
+PHI_FIELDS = _phi_field_names()      # 15 entries
+Z_BAR_FIELDS = _z_bar_field_names()  # 5 entries
+OMEGA_FIELDS = _omega_field_names()  # 15 unique entries
+
 
 def fit_ar1_inplace(pi: np.ndarray) -> dict[str, float]:
     pi = np.asarray(pi, dtype=float)
@@ -47,10 +75,6 @@ def expected_average_inflation_arr(
         multiplier = phi * (1.0 - phi**n) / (1.0 - phi) / n
     return mu + multiplier * (pi_state - mu)
 
-
-# =============================================================================
-# Construction VAR and EH yield
-# =============================================================================
 
 def estimate_construction_var(y_1: np.ndarray, spr_obs: np.ndarray) -> dict:
     z = np.column_stack([y_1, spr_obs]).astype(float)
@@ -90,10 +114,6 @@ def compute_eh_real_long_yield_arr(
     return z_bar[0] + (1.0 / n_bond) * (z_demean @ sum_row)
 
 
-# =============================================================================
-# CLM bond return
-# =============================================================================
-
 def clm_return_from_log_yield_arr(
     y_log: np.ndarray, n: int = N_BOND
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -114,9 +134,28 @@ def clm_return_from_log_yield_arr(
     return r_bond, D
 
 
-# =============================================================================
-# Final lifecycle VAR (restricted and restricted_eh), in-memory
-# =============================================================================
+def clm_return_from_yield_pairs_arr(
+    y_log: np.ndarray, y_log_lag: np.ndarray, n: int = N_BOND
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute row-t returns from attached (t-1, t) yield pairs.
+
+    Bootstrap rows carry their donor-year predecessor so returns remain valid
+    at a newly sampled block rather than spanning an unrelated pseudo-time
+    boundary.
+    """
+    y_log = np.asarray(y_log, dtype=float)
+    y_log_lag = np.asarray(y_log_lag, dtype=float)
+    if y_log.shape != y_log_lag.shape:
+        raise ValueError("Current and lagged yields must have matching shapes")
+
+    Y_lag = np.exp(y_log_lag) - 1.0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        g_lag = 1.0 + Y_lag
+        D_raw = (1.0 - g_lag ** (-n)) / (1.0 - g_lag ** (-1))
+    D_lag = np.where(np.abs(Y_lag) >= 1e-8, D_raw, float(n))
+    r_bond = D_lag * y_log_lag - (D_lag - 1.0) * y_log
+    return r_bond, D_lag
+
 
 def _estimate_restricted_inmemory(
     Z_mat: np.ndarray, state_indices: tuple[int, ...]
@@ -176,9 +215,6 @@ def estimate_final_var(
     return _estimate_restricted_inmemory(Z_mat, state_indices)
 
 
-# =============================================================================
-# One bootstrap iteration
-# =============================================================================
 
 @dataclass
 class IterationResult:
@@ -200,20 +236,25 @@ def _per_lambda_block(
     y_1: np.ndarray,
     y_10_EH: np.ndarray,
     TP_R: np.ndarray,
+    y_1_lag: np.ndarray,
+    y_10_EH_lag: np.ndarray,
+    TP_R_lag: np.ndarray,
     pi_info: np.ndarray,
     log_stock_gross: np.ndarray,
     cape_raw: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Build the per-lambda final-VAR matrix and return (Z, y_10_lam).
 
-    Z has columns (cape, spr, y_1, xr, xb) and is dropna'd via the leading NaN
-    rule (xr and xb need y_1[t-1] and the bond return needs y_10_lam[t+1]).
+    Z has columns (cape, spr, y_1, xr, xb). Return quantities are built from
+    the predecessor attached to each resampled donor row; pseudo-time block
+    joins affect dynamic regressions, but do not create synthetic annual
+    returns.
     """
     y_10_lam = y_10_EH + lam * TP_R
+    y_10_lam_lag = y_10_EH_lag + lam * TP_R_lag
     spr_lam = y_10_lam - y_1
-    r_bond, _ = clm_return_from_log_yield_arr(y_10_lam, n=N_BOND)
+    r_bond, _ = clm_return_from_yield_pairs_arr(y_10_lam, y_10_lam_lag, n=N_BOND)
 
-    y_1_lag = np.concatenate([[np.nan], y_1[:-1]])
     xr = log_stock_gross - pi_info - y_1_lag
     xb = r_bond - y_1_lag
 
@@ -246,6 +287,9 @@ def run_iteration(
     RLONG = donor_arrays["RLONG"][idx]
     CAPE = donor_arrays["CAPE"][idx]
     pi_info = donor_arrays["pi_info"][idx]
+    R_lag = donor_arrays["R_lag"][idx]
+    RLONG_lag = donor_arrays["RLONG_lag"][idx]
+    pi_info_lag = donor_arrays["pi_info_lag"][idx]
     log_stock_gross = donor_arrays["log_stock_gross"][idx]
 
     if inflation_mode == "refit":
@@ -274,12 +318,17 @@ def run_iteration(
 
     E_pi_1 = expected_average_inflation_arr(pi_info, ar1, 1)
     E_pi_n = expected_average_inflation_arr(pi_info, ar1, N_BOND)
+    E_pi_1_lag = expected_average_inflation_arr(pi_info_lag, ar1, 1)
+    E_pi_n_lag = expected_average_inflation_arr(pi_info_lag, ar1, N_BOND)
 
     y_1_nom = np.log1p(R / 100.0)
     y_n_nom = np.log1p(RLONG / 100.0)
     y_1 = y_1_nom - E_pi_1
     y_n_real = y_n_nom - E_pi_n
     spr_obs = y_n_real - y_1
+    y_1_lag = np.log1p(R_lag / 100.0) - E_pi_1_lag
+    y_n_real_lag = np.log1p(RLONG_lag / 100.0) - E_pi_n_lag
+    spr_obs_lag = y_n_real_lag - y_1_lag
 
     try:
         cvar = estimate_construction_var(y_1, spr_obs)
@@ -300,6 +349,8 @@ def run_iteration(
 
     y_10_EH = compute_eh_real_long_yield_arr(y_1, spr_obs, cvar)
     TP_R = y_n_real - y_10_EH
+    y_10_EH_lag = compute_eh_real_long_yield_arr(y_1_lag, spr_obs_lag, cvar)
+    TP_R_lag = y_n_real_lag - y_10_EH_lag
 
     final_results: dict[float, dict | None] = {}
     final_var_failed = False
@@ -310,6 +361,9 @@ def run_iteration(
                 y_1=y_1,
                 y_10_EH=y_10_EH,
                 TP_R=TP_R,
+                y_1_lag=y_1_lag,
+                y_10_EH_lag=y_10_EH_lag,
+                TP_R_lag=TP_R_lag,
                 pi_info=pi_info,
                 log_stock_gross=log_stock_gross,
                 cape_raw=CAPE,
@@ -421,27 +475,47 @@ def iteration_to_row(result: IterationResult, lam: float) -> dict:
         "construction_max_eig": float(result.construction_max_eig),
         "final_var_failed": int(fr is None),
     }
-    nan_fields = [
+
+    derived_fields = (
         "T_lam", "E_spr", "sd_spr", "E_xb", "sd_xb", "Sharpe_xb",
         "E_xr", "sd_xr", "Sharpe_xr",
-        "Phi_xb_cape", "Phi_xb_spr", "Phi_xb_y1",
-        "Phi_xr_cape", "Phi_xr_spr", "Phi_xr_y1",
-        "Phi_spr_spr", "spr_halflife", "state_max_eig",
+        "spr_halflife", "state_max_eig",
         "sd_v_xb", "corr_vxr_vxb", "corr_vy10_vxb",
-    ]
+    )
+    matrix_fields = (
+        [name for name, _, _ in PHI_FIELDS]
+        + [name for name, _ in Z_BAR_FIELDS]
+        + [name for name, _, _ in OMEGA_FIELDS]
+    )
+
     if fr is None:
-        for k in nan_fields:
+        for k in derived_fields:
+            base[k] = float("nan")
+        for k in matrix_fields:
             base[k] = float("nan")
         base["stable_flag"] = 0
         base["Phi_xb_spr_pos"] = 0
         return base
-    for k in nan_fields:
-        base[k] = fr[k]
+
+    for k in derived_fields:
+        base[k] = fr.get(k, float("nan"))
+
+    phi = np.asarray(fr["Phi"], dtype=float)
+    z_bar = np.asarray(fr["z_bar"], dtype=float)
+    omega = np.asarray(fr["Omega"], dtype=float)
+
+    for name, i, j in PHI_FIELDS:
+        base[name] = float(phi[i, j])
+    for name, i in Z_BAR_FIELDS:
+        base[name] = float(z_bar[i])
+    for name, i, j in OMEGA_FIELDS:
+        base[name] = float(omega[i, j])
+
     base["stable_flag"] = int(
         np.isfinite(result.construction_max_eig)
         and result.construction_max_eig < 1.0
         and np.isfinite(fr["state_max_eig"])
         and fr["state_max_eig"] < 1.0
     )
-    base["Phi_xb_spr_pos"] = int(fr["Phi_xb_spr"] > 0.0)
+    base["Phi_xb_spr_pos"] = int(base["Phi_xb_spr"] > 0.0)
     return base

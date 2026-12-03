@@ -1,30 +1,8 @@
-"""
-plots.py -- Visual diagnostic figures for the lifecycle portfolio choice model.
-
-Pre-solve (call after Precompute):
-  plot_income_pre(model, pc)       -- 3 figures: income lifecycle, replacement curve, AIME pipeline
-  plot_income_lifecycle(model, pc)       -- income lifecycle profile (low/mid/high z)
-  plot_replacement_curve(model, pc)      -- replacement rate vs z
-  plot_aime_pipeline(model, pc)          -- AIME pipeline: raw earnings, AIME, PIA, net pension
-
-Post-simulation (call after simulate_lifecycle):
-  plot_income_post(model, pc, sim) -- 4 figures: z dist, income fan, replacement dist, survivor selection
-  plot_z_distribution(model, pc, sim)    -- z histogram at key ages
-  plot_income_fan(model, pc, sim)        -- income percentile bands by age
-  plot_replacement_dist(model, pc, sim)  -- realized replacement rate histogram
-  plot_survivor_selection(model, pc, sim)-- mean z by age
-
-Dependencies: matplotlib, numpy
-Never imported by diagnostics.py.
-"""
+"""Visual diagnostic figures for the lifecycle portfolio choice model."""
 
 import numpy as np
 import matplotlib.pyplot as plt
 
-
-# =============================================================================
-# Pre-solve figures
-# =============================================================================
 
 def plot_income_lifecycle(model, pc):
     """Income lifecycle profile: 3 lines (low/mid/high z) showing E_eps[Y_net] by age."""
@@ -139,10 +117,6 @@ def plot_income_pre(model, pc):
         plot_aime_pipeline(model, pc),
     ]
 
-
-# =============================================================================
-# Post-simulation figures
-# =============================================================================
 
 def plot_z_distribution(model, pc, sim):
     """Histogram of z (continuous) at key ages."""

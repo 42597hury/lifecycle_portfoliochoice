@@ -34,10 +34,6 @@ from lifecycle.wealth_grid import (
 )
 
 
-# =============================================================================
-# Banner helper
-# =============================================================================
-
 def _format_lobatto_axes(lobatto_Z):
     """Render '  (Lobatto axes 0:Z=3.0, 2:Z=4.0)' suffix for the print banner.
 
@@ -57,10 +53,6 @@ def _format_lobatto_axes(lobatto_Z):
         return ""
     return "  (Lobatto " + ", ".join(parts) + ")"
 
-
-# =============================================================================
-# PRECOMPUTE (NamedTuple — built via build_precompute)
-# =============================================================================
 
 class Precompute(NamedTuple):
     """
@@ -222,10 +214,6 @@ class Precompute(NamedTuple):
             int(n_s_points),
         ))
 
-
-# =============================================================================
-# PRECOMPUTE FACTORY
-# =============================================================================
 
 def build_precompute(model, disc_config=None, verbose=True):
     """Build a :class:`Precompute` from a model and discretization config.
@@ -554,10 +542,6 @@ def build_precompute(model, disc_config=None, verbose=True):
     return pc
 
 
-# =============================================================================
-# FREE-FUNCTION HELPERS
-# =============================================================================
-
 def _precompute_conditional_returns(model, state_grid):
     """
     mu_r[i, j, :] = E[r_{t+1} | state_t=i, state_{t+1}=j]
@@ -753,10 +737,6 @@ def _print_precompute_summary(pc):
     print(f"pension_after_tax    : {pc.pension_after_tax.shape}  (n_age x n_z)")
     print("=" * 64)
 
-
-# =============================================================================
-# MODEL FACTORY (CONFIG DRIVEN)
-# =============================================================================
 
 def build_model(base_config, var_config, verbose=True):
     """Build LifecyclePortfolioModel from primitive configs."""

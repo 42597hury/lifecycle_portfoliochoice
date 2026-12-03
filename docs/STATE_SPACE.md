@@ -27,7 +27,7 @@ B_mat[t, i_z, i_s, i_w]     shape: (n_age, n_z, N_state, n_w)
 | 0 | `t` | Age period | `ages` | n_age = 78 |
 | 1 | `i_z` | Persistent income | `z_grid` | n_z = 7 (default) or 11 (production) |
 | 2 | `i_s` | Financial state (joint) | `state_grid` | N_state = 125 or 343 |
-| 3 | `i_w` | Cash-on-hand | `wealth_grid` | n_w = 150 |
+| 3 | `i_w` | Cash-on-hand | `wealth_grid` | n_w = 180 |
 
 **Outputs:**
 - `C_mat[t, i_z, i_s, i_w]` = optimal consumption at this state
@@ -38,9 +38,9 @@ B_mat[t, i_z, i_s, i_w]     shape: (n_age, n_z, N_state, n_w)
 **Memory:**
 | Config | N_state | Total elements (×3 arrays) | Approx size |
 |--------|---------|---------------------------|-------------|
-| 5×5×5, n_z=7 | 125 | 78 × 7 × 125 × 150 × 3 = 30.7M | ~235 MB |
-| 5×5×5, n_z=11 | 125 | 78 × 11 × 125 × 150 × 3 = 48.3M | ~370 MB |
-| 7×7×7, n_z=11 | 343 | 78 × 11 × 343 × 150 × 3 = 132.7M | ~1.0 GB |
+| 5×5×5, n_z=7 | 125 | 78 × 7 × 125 × 180 × 3 = 36.9M | ~283 MB |
+| 5×5×5, n_z=11 | 125 | 78 × 11 × 125 × 180 × 3 = 57.9M | ~444 MB |
+| 7×7×7, n_z=11 | 343 | 78 × 11 × 343 × 180 × 3 = 158.9M | ~1.2 GB |
 
 ---
 
@@ -69,14 +69,10 @@ z_grid : (n_z,) float64
 
 **Solver treatment:** The z dimension is indexed discretely (`i_z`), but
 within the FOC, next-period z values `z' = ρ·z[i_z] + η_k` land off-grid.
-Consumption is interpolated by **PCHIP** (Fritsch-Carlson, monotonicity-preserving
-cubic Hermite) on interior intervals where the 4-point stencil fits
-(`iz_lo ≥ 1` and `iz_lo + 2 < n_z`); the first and last z intervals fall back
-to linear. Wealth interpolation is linear on `[iw, iw+1]`. The Jacobian's
-`mpc` is the analytical wealth derivative of the interpolant -- PCHIP
-evaluated at iw and iw+1 then finite-differenced -- which keeps mpc exactly
-consistent with c_val even when the PCHIP slope limiter activates
-asymmetrically across the two wealth corners.
+Consumption is interpolated by **linear interpolation** between the two
+bracketing z-grid points (`iz_lo` and `iz_lo + 1`). Wealth interpolation is
+linear on `[iw, iw+1]`. The Jacobian's `mpc` is the analytical wealth
+derivative of the interpolant (linear slope), consistent with `c_val`.
 
 **Simulation treatment:** z is tracked as a continuous float. Policies are
 linearly interpolated between bracketing z-grid points. Income and pension
@@ -105,32 +101,37 @@ construction directly on the mixture density; polynomial exactness
 ### 3.1 The 3D State Vector
 
 The financial state `s_t` has three components.  The default ordering
-(production, since 2026-04-30) puts cy first so Cholesky `L[:, 0]` is a
-pure-cy column, which makes per-axis `state_n_stds[0]` a clean cy knob:
+(production, since 2026-04-30) puts cape first so Cholesky `L[:, 0]` is a
+pure-cape column, which makes per-axis `state_n_stds[0]` a clean cape knob:
 
 ```
-s_t = (cy, spr, y_1)
+s_t = (cape, spr, y_1)
 
-state_names = ('cy', 'spr', 'y_1')
-y_1_index_in_state = 2     # was 0 under the legacy (y_1, spr, cy) ordering
+state_names = ('cape', 'spr', 'y_1')
+y_1_index_in_state = 2     # was 0 under the legacy (y_1, spr, cape) ordering
 spr_index_in_state = 1     # spr stays in the middle column
 ```
 
 Saved bundles produced before the reorder use the legacy ordering
-`('y_1', 'spr', 'cy')` with `y_1_index_in_state = 0`.  Pass
+`('y_1', 'spr', 'cape')` with `y_1_index_in_state = 0`.  Pass
 `state_indices=(0, 1, 2)` and `y_1_index_in_state=0` to
 `build_nominal_system1_var_config()` to reproduce the legacy ordering.
 See `contextfiles/RETURNS.md` §5.6 for why the reorder matters.
 
 ### 3.2 Marginal Grids and Cartesian Product
 
-Each state variable is discretized independently using Rouwenhorst:
+The joint state grid is constructed via the **Cholesky** method
+(`state_grid_mode="cholesky"`): the Cholesky factor of the stationary
+covariance `Sigma_ss` is used to build per-axis bracket grids in a
+transformed coordinate space, then mapped back to model coordinates.
+This is NOT independent Rouwenhorst per axis. The marginal grids below
+refer to the resulting per-axis bracket arrays:
 
 ```
 state_grids: list of 3 arrays
-  state_grids[0] : (N_0,) — y_1 marginal grid
+  state_grids[0] : (N_0,) — cape marginal grid
   state_grids[1] : (N_1,) — spr marginal grid
-  state_grids[2] : (N_2,) — cy marginal grid
+  state_grids[2] : (N_2,) — y_1 marginal grid
 
 state_grid_sizes = (N_0, N_1, N_2)    e.g. (5, 5, 5) or (7, 7, 7)
 N_state = N_0 × N_1 × N_2             e.g. 125 or 343
@@ -140,14 +141,14 @@ The joint state grid is the Cartesian product of these marginals:
 
 ```
 state_grid   : (N_state, 3) float64 — row i = state vector in MODEL ordering
-                                       (default: [cy, spr, y_1]; legacy: [y_1, spr, cy])
+                                       (default: [cape, spr, y_1]; legacy: [y_1, spr, cape])
 state_indices: (N_state, 3) int64   — row i = [idx_0, idx_1, idx_2] into marginals
 ```
 
 ### 3.3 Flat Index ↔ Multi-Index
 
-**Row-major ordering (C order):** dimension 0 (y_1) varies slowest, dimension 2
-(cy) varies fastest.
+**Row-major ordering (C order):** dimension 0 (cape) varies slowest, dimension 2
+(y_1) varies fastest.
 
 ```
 i_s = i_0 × N_1 × N_2  +  i_1 × N_2  +  i_2
@@ -216,21 +217,22 @@ next_state_idx = best_d0 * N1_s * N2_s + best_d1 * N2_s + best_d2
 
 ```
 wealth_grid : (n_w,) float64     log1p spacing
-  wealth_min = 0.05  (raised from 1e-4 on 2026-05-03 to skip the EGM constrained region;
-                     pre-2026-05-03 bundles report 0.0001 in metadata)
-  wealth_max = 200.0
-  n_w = 150 (default)
+  wealth_min = 0.01  (canonical lifecycle floor; see CANONICAL_DISC;
+                     IH scripts use 0.10 via ih_disc_template() as a
+                     bandaid for the lift-kink instability)
+  wealth_max = 750.0
+  n_w = 180 (default)
 ```
 
-Constructed as `np.geomspace(wealth_min, wealth_max, n_w)`. The geometric
-spacing concentrates grid points near zero where marginal utility is steep
+Constructed via `legacy_log1p_wealth_grid` (log1p-spaced). The spacing
+concentrates grid points near zero where marginal utility is steep
 and policies change rapidly.
 
 **EGM savings grid:**
 ```
 s_grid : (n_s,) float64     geometric spacing
   savings_min = 1e-8
-  n_s = 150 (default, same as n_w)
+  n_s = 180 (default, same as n_w)
 ```
 
 The EGM (endogenous grid method) solves for consumption on the savings grid,
@@ -240,7 +242,7 @@ at a smaller minimum (1e-8 vs 1e-4).
 **Interpolation:** Policy lookup in the wealth dimension uses **linear
 interpolation** with binary search (`fast_interp_1d`). Beyond grid boundaries,
 **linear extrapolation** uses the nearest-interval slope. This can cause
-instability at the upper boundary if wealth exceeds 200 AWI units ($10.8M) —
+instability at the upper boundary if wealth exceeds 750 AWI units —
 a known issue flagged in TODO.md.
 
 ---
@@ -268,43 +270,45 @@ computes:
 ### 5.2 Return Residual Quadrature
 
 ```
-ret_nodes   : (n_ret_quad, n_ret) = (n_ret_quad, 3)   residual return nodes
+ret_nodes   : (n_ret_quad, n_ret) = (n_ret_quad, 2)   residual return nodes
 ret_weights : (n_ret_quad,)                            weights (sum = 1)
 ```
 
+The active system has `n_ret = 2` (returns are `xr` and `xb` only; the bill
+is real-risk-free and read directly off the state as `log_R_bill = y_1`).
+
 `n_ret_nodes_1d` in `DiscretizationConfig` accepts:
 - a scalar `int K` — uniform Gauss-Hermite order across all `n_ret`
-  dimensions, giving `n_ret_quad = K^n_ret` joint nodes (e.g. `K=2 → 8`,
-  `K=3 → 27`); this is the legacy default,
-- a length-`n_ret` tuple `(K_rtb, K_xr, K_xb)` — per-dimension order,
-  giving `n_ret_quad = prod(K_i)` joint nodes (e.g. `(3,9,3) → 81`).
+  dimensions, giving `n_ret_quad = K^n_ret` joint nodes (e.g. `K=2 → 4`,
+  `K=3 → 9`); this is the legacy default,
+- a length-`n_ret` tuple `(K_xr, K_xb)` — per-dimension order,
+  giving `n_ret_quad = prod(K_i)` joint nodes (e.g. `(4,4) → 16`).
 
 Use the tuple form to refine the dimensions that matter most for the
 problem. As of 2026-04-30, `get_return_quadrature` uses a **Cholesky**
 transform `r = z @ L^T` (consistent with `get_state_quadrature`), so the
-per-axis labels `(K_rtb, K_xr, K_xb)` are honest:
+per-axis labels `(K_xr, K_xb)` are honest:
 
-- `K_rtb` refines the rtb axis (`L` lower-triangular: `z_0` is the only
-  component that contributes to the rtb component of `r`).
-- `K_xr` refines the xr-residual after the rtb correlation has been
-  orthogonalized away.
-- `K_xb` refines the pure xb residual (`L[2, 2]` direction, after rtb
-  and xr have been orthogonalized away).
+- `K_xr` refines the xr-residual (first Cholesky axis).
+- `K_xb` refines the pure xb residual (`L[1, 1]` direction, after xr has
+  been orthogonalized away).
 
 Refining the highest-residual-variance axis (xr in our calibration) by
 setting `K_xr` is the cheapest way to suppress discretization-arbitrage
 in the joint excess-return cloud at unconstrained CRRA. The previous
 implementation used eigendecomposition, under which the slot labels did
 not match the physical asset axes; this was a labelling bug, see the
-note in `RETURNS.md` §6.12. Default stays `2`.
+note in `RETURNS.md` §6.12. Canonical is `(4, 4)`.
 
 These are Gauss-Hermite nodes on `N(0, Σ_r_cond)`. Precomputed exponentials
 avoid recomputation in the hot loop:
 ```
-exp_ret_bill  : (n_ret_quad,)    exp(ret_nodes[:, 0])  — rtb residuals
-exp_ret_stock : (n_ret_quad,)    exp(ret_nodes[:, 1])  — xr residuals
-exp_ret_bond  : (n_ret_quad,)    exp(ret_nodes[:, 2])  — xb residuals
+exp_ret_stock : (n_ret_quad,)    exp(ret_nodes[:, xr_pos])  — xr residuals
+exp_ret_bond  : (n_ret_quad,)    exp(ret_nodes[:, xb_pos])  — xb residuals
 ```
+
+There is no `exp_ret_bill` — the bill return is deterministic given the
+current state and needs no quadrature node.
 
 ### 5.3 Income Quadrature (Working Age Only)
 
@@ -323,20 +327,23 @@ against the mixture density (Judd 1998 §7).
 
 | Phase | Outer | × Return | × Persistent | × Transitory | Total |
 |-------|-------|----------|-------------|-------------|-------|
-| Terminal | n_state_quad = 27 | × n_ret_quad = 27 | — | — | **729** |
-| Retirement | 27 | × 27 | — | — | **729** |
-| Working | 27 | × 27 | × n_eta = 3 | × n_eps = 5 | **10,935** |
+| Terminal | n_state_quad = 45 | × n_ret_quad = 16 | — | — | **720** |
+| Retirement | 45 | × 16 | — | — | **720** |
+| Working | 45 | × 16 | × n_eta = 3 | × n_eps = 4 | **8,640** |
 
-Counts above use uniform `K_s=3` and uniform `K_r=3`
-(`n_state_quad = 3^3 = 27`, `n_ret_quad = 3^3 = 27`). With per-dimension
-return refinement, `n_ret_quad = prod(n_ret_nodes_1d)` instead — for
-example `(3,9,3) → 81` triples each row's "× Return" factor.
+Counts above use canonical `n_state_quad_nodes=(3,3,5)` giving
+`n_state_quad = 3×3×5 = 45`, and canonical `n_ret_nodes_1d=(4,4)` giving
+`n_ret_quad = 4×4 = 16`. With uniform `K_s=3` that would instead be
+`3^3 = 27` state nodes. With per-dimension return refinement,
+`n_ret_quad = prod(n_ret_nodes_1d)` — for example `(4,9) → 36` doubles
+each row's "× Return" factor.
 
-(Default settings: K_s=3, K_r=3, n_eta_nodes=3, n_eps_nodes=5; total
-income nodes 3 × 5 = 15 — for comparison, the previous concatenated-GH
-rule at the same `n_eta_nodes=3, n_eps_nodes=5` produced 6 × 10 = 60
-income nodes, i.e. the Judd migration is a 4× cost reduction on the
-income loop at the same polynomial-exactness order.)
+(Canonical settings: n_state_quad_nodes=(3,3,5), n_ret_nodes_1d=(4,4),
+n_eta_nodes=3, n_eps_nodes=4; total income nodes 3 × 4 = 12 — for
+comparison, the previous concatenated-GH rule at the same
+`n_eta_nodes=3, n_eps_nodes=4` produced 6 × 8 = 48 income nodes, i.e.
+the Judd migration is a 4× cost reduction on the income loop at the same
+polynomial-exactness order.)
 
 ---
 
@@ -344,17 +351,22 @@ income loop at the same polynomial-exactness order.)
 
 ### 6.1 Asset Returns (from Quadrature)
 
-All three returns are constructed from the SAME joint draw `(μ_r + residual)`:
+The bill is real-risk-free; excess returns over the bill are drawn jointly:
 
 ```
-R_bill  = exp(μ_rtb  + ret_nodes[k_r, 0])
-R_stock = R_bill × exp(μ_xr + ret_nodes[k_r, 1])
-R_bond  = R_bill × exp(μ_xb + ret_nodes[k_r, 2])
+R_bill  = exp(y_1_t)                            — deterministic given current state
+R_stock = R_bill × exp(μ_xr + ret_nodes[k_r, 0])
+R_bond  = R_bill × exp(μ_xb + ret_nodes[k_r, 1])
 ```
 
-**Critical invariant:** All three returns for a single period use the SAME
+where `y_1_t = state_t[y_1_index_in_state]` is the real short yield read off
+the current-period state, and `(μ_xr, μ_xb)` is the conditional excess-return
+mean `mu_r[i_s_now, i_s_next]`.
+
+**Critical invariant:** Both excess returns for a single period use the SAME
 return quadrature node k_r. They are components of one joint draw from
-`N(μ_r, Σ_r_cond)`.
+`N(0, Σ_r_cond)`, where `Σ_r_cond` is the residual covariance after
+conditioning on the state transition.
 
 ### 6.2 Portfolio Weights
 
@@ -366,39 +378,12 @@ return quadrature node k_r. They are components of one joint draw from
 
 **These are shares of SAVINGS** `a = x − c`, NOT of total wealth.
 
-### 6.3 Feasible Region (Constrained Case)
+### 6.3 Feasible Region
 
-When `model.constrained = True`, the simplex constraints are:
-
-```
-α_s ≥ 0                  (no short-selling stocks)
-α_b ≥ 0                  (no short-selling bonds)
-α_s + α_b ≤ 1            (no borrowing; α_bill ≥ 0)
-```
-
-The feasible set is a triangle in (α_s, α_b) space:
-
-```
-α_b
- 1 ┤╲
-   │  ╲
-   │    ╲  feasible
-   │      ╲
- 0 ┼───────╲──── α_s
-   0        1
-```
-
-**Corners:** (0,0) = all bills, (1,0) = all stocks, (0,1) = all bonds.
-**Edges:** α_s + α_b = 1 (no bills), α_s = 0 (bonds + bills), α_b = 0 (stocks + bills).
-
-The Newton solver checks all 3 corners, then all 3 edges, before attempting
-the interior solution. See solver.py exit codes `EC_CORNER_*` and `EC_EDGE_*`.
-
-### 6.4 Unconstrained Case
-
-When `model.constrained = False`, α_s and α_b are unrestricted (can be negative
-or sum > 1). The solver uses backtracking line search instead of simplex
-projection.
+The JAX rewrite is **unconstrained only**: α_s and α_b are unrestricted (can be
+negative or sum > 1). The solver uses Newton with backtracking line search; no
+simplex projection, no leverage caps, no corner/edge branches. The constrained
+Newton and simplex logic were removed in the JAX rewrite (see solver.py line 131).
 
 ### 6.5 Gross Portfolio Return
 
@@ -419,13 +404,12 @@ This is a LEVEL return (not log). Estate = savings × R_port.
 | `gamma`, `beta`, `b_bar` | scalars | Preferences |
 | `start_age`, `retire_age`, `terminal_age` | scalars | Lifecycle |
 | `b0`, `b1`, `b2`, `b3`, `rho`, `pz`, ... | scalars | Income process |
-| `n_state`, `n_ret` | scalars | 3, 3 |
-| `state_names`, `ret_names` | tuples | ('y_1','spr','cy'), ('rtb','xr','xb') |
+| `n_state`, `n_ret` | scalars | 3, 2 |
+| `state_names`, `ret_names` | tuples | ('cape','spr','y_1'), ('xr','xb') |
 | `Phi_0_state`, `Phi_11` | (3,), (3,3) | State dynamics |
 | `Phi_0_ret`, `Phi_21` | (3,), (3,3) | Return equations |
 | `Sigma_ss`, `Sigma_rr`, `Sigma_rs` | (3,3) each | Innovation covariances |
 | `M`, `Sigma_r_cond` | (3,3) each | Conditioning matrix, residual cov |
-| `constrained` | bool | Portfolio constraint flag |
 
 ### 7.2 On Precompute (Numerical Approximation)
 
@@ -443,12 +427,13 @@ This is a LEVEL return (not log). Estate = savings × R_port.
 | `M_v_nodes` | (K_s^3, 3) | v_nodes @ M.T |
 | `const_r` | (3,) | = Phi_0_ret |
 | `A_r` | (3, 3) | = Phi_21 |
-| `mu_r` | (N_state, N_state, 3) | Conditional return means |
-| `ret_nodes` | (n_ret_quad, 3) | Return residual quad nodes |
+| `mu_r` | (N_state, N_state, 2) | Conditional return means (xr, xb) |
+| `ret_nodes` | (n_ret_quad, 2) | Return residual quad nodes (xr, xb) |
 | `ret_weights` | (n_ret_quad,) | Return residual quad weights; sum=1 |
-| `exp_ret_bill/stock/bond` | (n_ret_quad,) each | Precomputed exp of residuals |
-| `n_ret_quad` | scalar int | `prod(n_ret_nodes_1d)`; uniform K → K^3, tuple (K_rtb, K_xr, K_xb) → K_rtb·K_xr·K_xb |
-| `n_ret_nodes_1d` | tuple[int] of length n_ret | Always normalized to a tuple by `Precompute`, even when the user passed a scalar |
+| `exp_ret_stock` | (n_ret_quad,) | exp(ret_nodes[:, xr_pos]) — xr residuals |
+| `exp_ret_bond` | (n_ret_quad,) | exp(ret_nodes[:, xb_pos]) — xb residuals |
+| `n_ret_quad` | scalar int | `prod(n_ret_nodes_1d)`; uniform K → K^2, tuple (K_xr, K_xb) → K_xr·K_xb |
+| `n_ret_nodes_1d` | tuple[int] of length n_ret (= 2) | Always normalized to a tuple by `Precompute`, even when the user passed a scalar |
 | `annuity_factors` | (N_state,) | Bequest annuity per state |
 | `z_grid` | (n_z,) | Persistent income grid |
 | `Pi_z` | (n_z, n_z) | Income transition (NOT used by solver) |
@@ -476,17 +461,20 @@ This is a LEVEL return (not log). Estate = savings × R_port.
 
 Default configurations and their implications:
 
-| Parameter | Default | Meaning |
-|-----------|---------|---------|
-| `n_wealth` | 150 | Cash-on-hand grid points |
-| `n_savings` | 150 | EGM savings grid points |
-| `state_grid_sizes` | (5,5,5) | Marginal state grid → N_state=125 |
-| `n_z` | 7 (code default; 11 in production) | Persistent income grid points |
-| `n_stds` | 3.0 | z-grid covers ±3σ_z |
-| `n_eps_nodes` | 3 | Total Judd-mixture nodes for transitory shock (= n_eps; exactness 2n−1) |
-| `n_eta_nodes` | 3 | Total Judd-mixture nodes for persistent innovation (= n_eta; exactness 2n−1) |
-| `n_ret_nodes_1d` | 2 | int K → uniform K^n_ret nodes (default 2 → 8); also accepts a tuple `(K_rtb, K_xr, K_xb)` for per-dimension refinement (e.g. `(3,9,3) → 81`) |
-| `n_state_quad_nodes` | 3 | GH order per state dim → 3^3=27 state nodes |
+| Parameter | Code default | Canonical (CANONICAL_DISC) | Meaning |
+|-----------|-------------|---------------------------|---------|
+| `n_wealth` | 150 | **180** | Cash-on-hand grid points |
+| `n_savings` | 150 | **180** | EGM savings grid points |
+| `wealth_min` | 0.05 | **0.01** | Lower wealth grid bound (AWI units) |
+| `wealth_max` | 200.0 | **750.0** | Upper wealth grid bound (AWI units) |
+| `state_grid_sizes` | (5,5,5) | (5,5,5) | Marginal state grid → N_state=125 |
+| `state_grid_mode` | "naive" | **"cholesky"** | Grid construction method |
+| `n_z` | 7 | **11** | Persistent income grid points |
+| `n_stds` | 3.0 | 3.0 | z-grid covers ±3σ_z |
+| `n_eps_nodes` | 3 | **4** | Total Judd-mixture nodes for transitory shock (= n_eps; exactness 2n−1) |
+| `n_eta_nodes` | 3 | 3 | Total Judd-mixture nodes for persistent innovation (= n_eta; exactness 2n−1) |
+| `n_ret_nodes_1d` | 2 | **(4,4)** | GH order per return dim (n_ret=2); int K → uniform K^2 nodes; tuple (K_xr, K_xb) for per-dimension refinement |
+| `n_state_quad_nodes` | 3 | **(3,3,5)** | GH order per state dim → 3×3×5=45 state nodes |
 
 **Scaling rules:**
 - Policy array size scales as `n_age × n_z × N_state × n_w`
@@ -506,7 +494,7 @@ Default configurations and their implications:
 | α_bill | `1 - alpha_s - alpha_b` | alpha_bill | α^F (bills) |
 | x_t | `x`, cash-on-hand | W_t | W_t |
 | a_t | `savings` | a_t | a_t |
-| s_t | `state_grid[i_s]` | (cy, spr, y_1) default; (y_1, spr, cy) legacy | z_t (VAR state) |
+| s_t | `state_grid[i_s]` | (cape, spr, y_1) default; (y_1, spr, cape) legacy | z_t (VAR state) |
 | z_t | `z_grid[i_z]` | z_t (income) | z_t (earnings) |
 | ψ_t | `survival_probs_2d[t, iz]` | psi_{t,z} | ψ_t |
 | R_port | `R_port` | R_port | R_p |

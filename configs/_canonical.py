@@ -39,8 +39,8 @@ PREDICTABILITY_SYSTEM = "full"
 # The theta datasets are built by either:
 #   python data/build_var_dataset_term_premium_scale.py
 #   python data/build_var_dataset_ccv_nominal_yield_theta.py
-TERM_PREMIUM_THETA = None
-TERM_PREMIUM_DATASET = "ar1_real"
+TERM_PREMIUM_THETA = 1.0
+TERM_PREMIUM_DATASET = "real_eh_lambda"
 
 
 def term_premium_theta_label(theta: float) -> str:
@@ -57,6 +57,8 @@ def resolve_var_csv_path(
     if term_premium_theta is None:
         return "data/var_dataset.csv"
     label = term_premium_theta_label(float(term_premium_theta))
+    if term_premium_dataset == "real_eh_lambda":
+        return f"data/real_eh_lambda_scaling/var_dataset_lambda_{label}.csv"
     if term_premium_dataset == "ar1_real":
         return f"data/term_premium_scaling/var_dataset_theta_{label}.csv"
     if term_premium_dataset == "ccv_nominal":
@@ -81,6 +83,18 @@ def prepare_canonical_predictability_system(
     """Build the VAR/discretization bundle for the configured theta dataset."""
     from lifecycle.predictability_ablation import prepare_predictability_system
 
+    # EH coherence: the ccv_nominal theta=0 construction implies E_t[xb]=0 in
+    # population, so the final VAR must impose Phi[xb,:]=0 and z_bar[xb]=0.
+    # Inject estimation="restricted_eh" unless the caller has already set it.
+    resolved_kwargs = dict(builder_kwargs or {})
+    if (
+        term_premium_dataset in ("ccv_nominal", "real_eh_lambda")
+        and term_premium_theta is not None
+        and float(term_premium_theta) == 0.0
+        and "estimation" not in resolved_kwargs
+    ):
+        resolved_kwargs["estimation"] = "restricted_eh"
+
     return prepare_predictability_system(
         system,
         csv_path=resolve_var_csv_path(
@@ -90,7 +104,7 @@ def prepare_canonical_predictability_system(
         disc_config_template=(
             CANONICAL_DISC if disc_config_template is None else disc_config_template
         ),
-        builder_kwargs=builder_kwargs,
+        builder_kwargs=resolved_kwargs or None,
     )
 
 

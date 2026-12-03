@@ -1,0 +1,35 @@
+\begin{table}[!t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.0}
+\caption{Lifecycle allocation relative to the infinite-horizon benchmark by term-premium intensity $\lambda$}
+\label{tab:lc_vs_ih}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}} l r r r r r r r r}
+\toprule
+\specialrule{\heavyrulewidth}{1.5pt}{2pt}
+& & \multicolumn{7}{c}{Lifecycle deviation $\Delta = \alpha_{\mathrm{LC}} - \alpha_{\mathrm{IH}}$ (percentage points)} \\
+\cmidrule(lr){3-9}
+Asset & $\alpha_{\mathrm{IH}}$ (\%) & $\Delta$ age 25 & $\Delta$ age 35 & $\Delta$ age 45 & $\Delta$ age 55 & $\Delta$ age 65 & $\Delta$ age 75 & $\Delta$ age 85 \\
+\midrule
+\multicolumn{9}{c}{\textbf{Panel: $\lambda = 0$}} \\
+\midrule
+  Stocks & $\phantom{-}75.7$ & $-15.5$ & $+14.2$ & $+16.6$ & $+10.7$ & $-0.4$ & $-3.5$ & $-11.6$ \\
+  Bonds & $\phantom{-}12.8$ & $+21.8$ & $+5.6$ & $-3.0$ & $-1.9$ & $+4.2$ & $+12.5$ & $+25.2$ \\
+  Bills & $\phantom{-}11.4$ & $-6.3$ & $-19.8$ & $-13.6$ & $-8.7$ & $-3.8$ & $-9.1$ & $-13.7$ \\
+\midrule
+\multicolumn{9}{c}{\textbf{Panel: $\lambda = 0.5$}} \\
+\midrule
+  Stocks & $\phantom{-}71.9$ & $-9.1$ & $+13.1$ & $+14.4$ & $+9.1$ & $-0.9$ & $-4.1$ & $-11.5$ \\
+  Bonds & $\phantom{-}24.1$ & $+27.0$ & $+13.9$ & $+5.6$ & $+5.2$ & $+9.4$ & $+18.0$ & $+29.6$ \\
+  Bills & $\phantom{-}4.0$ & $-18.0$ & $-27.1$ & $-20.0$ & $-14.3$ & $-8.5$ & $-14.0$ & $-18.1$ \\
+\midrule
+\multicolumn{9}{c}{\textbf{Panel: $\lambda = 1$}} \\
+\midrule
+  Stocks & $\phantom{-}67.0$ & $+0.6$ & $+11.9$ & $+11.0$ & $+6.6$ & $-1.1$ & $-3.8$ & $-9.7$ \\
+  Bonds & $\phantom{-}53.7$ & $+25.1$ & $+15.5$ & $+9.8$ & $+8.0$ & $+7.8$ & $+13.9$ & $+21.3$ \\
+  Bills & $-20.6$ & $-25.6$ & $-27.3$ & $-20.9$ & $-14.6$ & $-6.7$ & $-10.1$ & $-11.6$ \\
+\bottomrule
+\end{tabular*}
+\par\vspace{4pt}\noindent\parbox{\textwidth}{\footnotesize \textit{Notes:} Lifecycle allocation relative to the infinite-horizon (IH) benchmark, all at $\gamma = 5$ and the unconditional mean financial state. $\alpha_{\mathrm{IH}}$ is the IH portfolio share evaluated at the mean state and the median wealth-grid point (wealth-invariant on a CRRA, no-labor-income benchmark; the std across wealth is reported in the run log). The lifecycle entries are averaged over the simulated cross-section of alive agents at each age, using their realised persistent-income state and wealth, with the financial state held at the joint unconditional mean (8-corner average across the 2x2x2 grid corners around the joint mean of cape, spr, $y_{1}$). Both IH and lifecycle simulations use a 10{,}000-agent panel with seed $= 42$.}
+\end{table}

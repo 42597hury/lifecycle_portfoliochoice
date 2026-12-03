@@ -23,18 +23,10 @@ import warnings
 from lifecycle.numerics import _normal_bin_probs
 
 
-# =============================================================================
-# MIXTURE-NORMAL HELPERS
-# =============================================================================
-
 def mixture_cdf(x, p, mu1, sigma1, mu2, sigma2):
     """CDF of two-component normal mixture."""
     return p * norm.cdf(x, loc=mu1, scale=sigma1) + (1.0 - p) * norm.cdf(x, loc=mu2, scale=sigma2)
 
-
-# =============================================================================
-# ROUWENHORST DISCRETIZATION
-# =============================================================================
 
 def rouwenhorst_univariate(N, mu, rho, sigma):
     """Rouwenhorst discretization for AR(1): y' = mu + rho*(y-mu) + sigma*eps."""
@@ -298,10 +290,6 @@ def build_state_grid(N_vec, mu_intercept, Phi, Sigma_innov, n_stds=3.0, mode="ch
         "bracket_L_inv": bracket_L_inv,
     }
 
-
-# =============================================================================
-# INCOME DISCRETIZATION
-# =============================================================================
 
 def discretize_income_ar1_mixture(rho, p, mu1, sigma1, mu2, sigma2, N, n_stds=3):
     """Discretize persistent income AR(1) with mixture-normal innovations."""
@@ -620,8 +608,8 @@ def get_return_quadrature(model, n_nodes=1, lobatto_Z=None):
 
     Notes
     -----
-    All-ones (`K_i = 1` for every i) is treated as the exact K=1 approximation
-    used previously: a single zero residual shock with weight one.
+    All-ones (`K_i = 1` for every i) is treated as the exact K=1 approximation:
+    a single zero residual shock with weight one.
 
     Sigma_r_cond is required to be positive definite (Cholesky requirement).
     For our calibration this is always satisfied because the residual return

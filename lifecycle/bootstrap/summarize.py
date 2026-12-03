@@ -6,16 +6,20 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .pipeline import OMEGA_FIELDS, PHI_FIELDS, VAR_NAMES, Z_BAR_FIELDS
+
+_PHI_NAMES = tuple(name for name, _, _ in PHI_FIELDS)
+_Z_BAR_NAMES = tuple(name for name, _ in Z_BAR_FIELDS)
+_OMEGA_NAMES = tuple(name for name, _, _ in OMEGA_FIELDS)
+
 STATS_OF_INTEREST = (
     "E_spr", "sd_spr",
     "E_xb", "sd_xb", "Sharpe_xb",
     "E_xr", "sd_xr", "Sharpe_xr",
-    "Phi_xb_cape", "Phi_xb_spr", "Phi_xb_y1",
-    "Phi_xr_cape", "Phi_xr_spr", "Phi_xr_y1",
-    "Phi_spr_spr", "spr_halflife",
+    "spr_halflife",
     "state_max_eig",
     "sd_v_xb", "corr_vxr_vxb", "corr_vy10_vxb",
-)
+) + _PHI_NAMES + _Z_BAR_NAMES + _OMEGA_NAMES
 
 PAIRED_STATS = (
     "E_xb", "sd_xb", "Sharpe_xb",

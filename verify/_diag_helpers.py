@@ -86,6 +86,29 @@ def build_bundle_var_config(metadata: dict, bundle_path: Any = "<bundle>") -> di
         marker = system_code or system_label or repr(state_names)
         raise RuntimeError(_legacy_bundle_message(bundle_path, marker))
 
+    # When the bundle records its term-premium scaling (theta / dataset) AND a
+    # system_code, rebuild the *exact* solve-time VAR by re-running the same
+    # construction path the overnight launch script used. This is the only
+    # rehydration mode that produces a VAR matching the bundle's policy. The
+    # hardcoded fallbacks below correspond to the canonical baseline only;
+    # for any theta-scaled dataset (e.g. real_eh_lambda lambda=0 which enforces
+    # EH coherence on xb, killing Phi[xb,:] and shifting z_bar[xb]) they
+    # silently substitute the wrong VAR and bias every downstream diagnostic.
+    theta = run_config.get("term_premium_theta")
+    dataset = run_config.get("term_premium_dataset")
+    if theta is not None and dataset is not None and system_code is not None:
+        try:
+            from configs._canonical import prepare_canonical_predictability_system
+        except Exception:
+            prepare_canonical_predictability_system = None
+        if prepare_canonical_predictability_system is not None:
+            system = prepare_canonical_predictability_system(
+                term_premium_theta=float(theta),
+                term_premium_dataset=str(dataset),
+                system=system_code,
+            )
+            return system["var_config"]
+
     # No predictability metadata at all: assume the headline Full real system.
     # This is what the pre-ablation legacy bundles look like at the bundle
     # root level; new bundles should always carry system_code so this path

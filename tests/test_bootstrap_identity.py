@@ -2,13 +2,9 @@
 
 When the bootstrap is run with identity resampling and the production AR(1)
 held fixed (`inflation_mode="conditional"`), every downstream output must
-reproduce the production pipeline to floating-point precision. This guarantees
-that any drift between the bootstrap's in-memory estimators and the production
-CSV-based estimators is caught here, not later.
-
-The bootstrap loses the first row (year 1920) to the CLM lookback (no
-pre-sample y_log[1919] in the donor panel), so this test compares to
-production CSV rows 1921-2011 (T=91 of 92).
+reproduce the production pipeline to floating-point precision. Bootstrap donor
+rows carry their original predecessor inputs, including the 1919 context for
+the 1920 row, so the identity path must retain all 92 production observations.
 """
 from __future__ import annotations
 
@@ -31,8 +27,12 @@ from lifecycle.bootstrap.donor_panel import build_donor_panel  # noqa: E402
 from lifecycle.bootstrap.pipeline import (  # noqa: E402
     STATE_INDICES,
     XB_INDEX_IN_FINAL,
+    _per_lambda_block,
+    clm_return_from_yield_pairs_arr,
+    compute_eh_real_long_yield_arr,
     estimate_construction_var,
     estimate_final_var,
+    expected_average_inflation_arr,
     run_iteration,
 )
 from lifecycle.bootstrap.stationary_block import identity_indices  # noqa: E402
@@ -71,62 +71,55 @@ def identity_results(donor):
 
 def _per_lambda_Z(donor, lam: float) -> pd.DataFrame:
     """Re-run the per-lambda block under identity + conditional, return (cape, spr, y_1, xr, xb)."""
-    from lifecycle.bootstrap.pipeline import (
-        N_BOND,
-        _per_lambda_block,
-        compute_eh_real_long_yield_arr,
-        expected_average_inflation_arr,
-    )
+    from lifecycle.bootstrap.pipeline import N_BOND
 
     arrs = donor.as_arrays()
     ar1 = donor.production_ar1
     pi_info = arrs["pi_info"]
+    pi_info_lag = arrs["pi_info_lag"]
     R = arrs["R"]
     RLONG = arrs["RLONG"]
+    R_lag = arrs["R_lag"]
+    RLONG_lag = arrs["RLONG_lag"]
     CAPE = arrs["CAPE"]
     log_stock_gross = arrs["log_stock_gross"]
 
     E_pi_1 = expected_average_inflation_arr(pi_info, ar1, 1)
     E_pi_n = expected_average_inflation_arr(pi_info, ar1, N_BOND)
+    E_pi_1_lag = expected_average_inflation_arr(pi_info_lag, ar1, 1)
+    E_pi_n_lag = expected_average_inflation_arr(pi_info_lag, ar1, N_BOND)
 
     y_1 = np.log1p(R / 100.0) - E_pi_1
     y_n_real = np.log1p(RLONG / 100.0) - E_pi_n
     spr_obs = y_n_real - y_1
+    y_1_lag = np.log1p(R_lag / 100.0) - E_pi_1_lag
+    y_n_real_lag = np.log1p(RLONG_lag / 100.0) - E_pi_n_lag
+    spr_obs_lag = y_n_real_lag - y_1_lag
 
     cvar = estimate_construction_var(y_1, spr_obs)
     y_10_EH = compute_eh_real_long_yield_arr(y_1, spr_obs, cvar)
     TP_R = y_n_real - y_10_EH
+    y_10_EH_lag = compute_eh_real_long_yield_arr(y_1_lag, spr_obs_lag, cvar)
+    TP_R_lag = y_n_real_lag - y_10_EH_lag
 
-    Z, _ = _per_lambda_block(lam, y_1, y_10_EH, TP_R, pi_info, log_stock_gross, CAPE)
+    Z, _ = _per_lambda_block(
+        lam, y_1, y_10_EH, TP_R, y_1_lag, y_10_EH_lag, TP_R_lag,
+        pi_info, log_stock_gross, CAPE,
+    )
     years = donor.table.index.to_numpy()
-    full_full = np.column_stack([
-        -np.log(CAPE),
-        y_10_EH + lam * TP_R - y_1,
-        y_1,
-        log_stock_gross - pi_info - np.concatenate([[np.nan], y_1[:-1]]),
-        np.full_like(y_1, np.nan),
-    ])
-    r_bond_full = np.empty_like(y_1)
-    from lifecycle.bootstrap.pipeline import clm_return_from_log_yield_arr
-    r_bond, _ = clm_return_from_log_yield_arr(y_10_EH + lam * TP_R, n=N_BOND)
-    r_bond_full[:] = r_bond
-    xb_full = r_bond_full - np.concatenate([[np.nan], y_1[:-1]])
-    full_full[:, XB_INDEX_IN_FINAL] = xb_full
-
-    keep = ~np.any(np.isnan(full_full), axis=1)
-    kept_years = years[keep]
-    return pd.DataFrame(full_full[keep], index=kept_years, columns=["cape", "spr", "y_1", "xr", "xb"])
+    assert Z.shape[0] == len(years)
+    return pd.DataFrame(Z, index=years, columns=["cape", "spr", "y_1", "xr", "xb"])
 
 
 def test_identity_matches_production_csv_rows(donor):
-    """For each lambda: bootstrap Z matrix == production CSV rows 1921-2011."""
+    """For each lambda: bootstrap Z matrix == all production CSV rows 1920-2011."""
     for lam in LAMBDAS:
         boot_Z = _per_lambda_Z(donor, lam)
         prod = _load_prod_csv(lam)
-        common_years = boot_Z.index.intersection(prod.index)
-        assert len(common_years) >= 90, f"too few common years for lambda={lam}"
+        assert boot_Z.index.equals(prod.index), f"identity row index mismatch for lambda={lam}"
+        assert len(boot_Z) == 92, f"identity path should retain 92 rows for lambda={lam}"
         for col in ["cape", "spr", "y_1", "xr", "xb"]:
-            diff = (boot_Z.loc[common_years, col] - prod.loc[common_years, col]).abs().max()
+            diff = (boot_Z[col] - prod[col]).abs().max()
             assert diff < ATOL, (
                 f"lambda={lam}, col={col}: max abs diff = {diff:.3e} > {ATOL:.0e}"
             )
@@ -144,8 +137,8 @@ def test_identity_final_var_matches_production(donor):
 
         # Compare against the production estimator on the same Z rows (sliced from the prod CSV).
         prod = _load_prod_csv(lam)
-        common = boot_Z.index.intersection(prod.index)
-        prod_sliced = prod.loc[common, ["cape", "spr", "y_1", "xr", "xb"]]
+        assert boot_Z.index.equals(prod.index)
+        prod_sliced = prod.loc[boot_Z.index, ["cape", "spr", "y_1", "xr", "xb"]]
 
         # Write to a temp CSV (production estimator expects a CSV path) and re-estimate.
         import tempfile
@@ -198,3 +191,24 @@ def test_identity_restricted_eh_zero_at_lambda0(identity_results):
 
 def test_construction_var_stable_at_identity(identity_results):
     assert identity_results.construction_max_eig < 1.0
+
+
+def test_return_construction_uses_attached_predecessor_at_block_start():
+    """A row's bond return must use its donor predecessor, not its pseudo neighbor."""
+    lam = 0.5
+    y_1 = np.array([0.010, 0.020])
+    y_10_eh = np.array([0.025, 0.040])
+    tp_r = np.array([0.005, 0.008])
+    y_1_lag = np.array([0.002, 0.003])
+    y_10_eh_lag = np.array([0.018, 0.019])
+    tp_r_lag = np.array([0.004, 0.004])
+
+    Z, y_10_lam = _per_lambda_block(
+        lam, y_1, y_10_eh, tp_r, y_1_lag, y_10_eh_lag, tp_r_lag,
+        np.zeros(2), np.zeros(2), np.full(2, 20.0),
+    )
+    y_10_lam_lag = y_10_eh_lag + lam * tp_r_lag
+    r_bond, _ = clm_return_from_yield_pairs_arr(y_10_lam, y_10_lam_lag)
+
+    assert Z.shape[0] == 2
+    assert np.allclose(Z[:, XB_INDEX_IN_FINAL], r_bond - y_1_lag, atol=ATOL)

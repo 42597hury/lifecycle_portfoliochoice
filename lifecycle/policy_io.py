@@ -13,6 +13,7 @@ Files written to a bundle directory:
 from __future__ import annotations
 
 import json
+import os
 import pickle
 import warnings
 from datetime import datetime, timezone
@@ -26,6 +27,123 @@ from lifecycle.wealth_grid import (
     wealth_grid_hash,
     wealth_grid_spacing_stats,
 )
+
+
+def _atomic_replace(tmp_path: Path, final_path: Path) -> None:
+    """Atomic rename helper. On Windows os.replace is atomic for same-volume
+    moves; on POSIX it's atomic by spec. Required so a kill mid-write leaves
+    the *previous* good file intact (or no file) rather than a half-written
+    corrupt one — this matters for multi-second saves of large .npz bundles
+    where a SIGKILL during write_zip leaves a non-zip header.
+    """
+    os.replace(str(tmp_path), str(final_path))
+
+
+def _atomic_savez_compressed(final_path: Path, **arrays: np.ndarray) -> None:
+    """np.savez_compressed wrapper with atomic rename via .tmp sibling.
+
+    np.savez_compressed auto-appends ``.npz`` when given a path that doesn't
+    end in ``.npz``; we route the write through a file object so the
+    actual temp filename stays exactly ``<final>.npz.tmp`` (no second
+    extension), then os.replace into final_path.
+    """
+    tmp = final_path.with_suffix(final_path.suffix + ".tmp")
+    if tmp.exists():
+        tmp.unlink()
+    try:
+        with tmp.open("wb") as f:
+            np.savez_compressed(f, **arrays)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+    except BaseException:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+        raise
+    _atomic_replace(tmp, final_path)
+
+
+def _atomic_savez(final_path: Path, **arrays: np.ndarray) -> None:
+    """np.savez (uncompressed) wrapper with atomic rename via .tmp sibling."""
+    tmp = final_path.with_suffix(final_path.suffix + ".tmp")
+    if tmp.exists():
+        tmp.unlink()
+    try:
+        with tmp.open("wb") as f:
+            np.savez(f, **arrays)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+    except BaseException:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+        raise
+    _atomic_replace(tmp, final_path)
+
+
+def _atomic_save(final_path: Path, arr: np.ndarray) -> None:
+    """np.save wrapper with atomic rename via .tmp sibling.
+
+    np.save would normally append ``.npy`` to a path that doesn't end in
+    ``.npy``; we want the temp file to NOT be confused with the final
+    .npy, so we route np.save through a file object opened on the tmp
+    path (file-object mode skips the auto-suffix logic).
+    """
+    tmp = final_path.with_suffix(final_path.suffix + ".tmp")
+    if tmp.exists():
+        tmp.unlink()
+    try:
+        with tmp.open("wb") as f:
+            np.save(f, arr, allow_pickle=False)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+    except BaseException:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+        raise
+    _atomic_replace(tmp, final_path)
+
+
+def _atomic_write_bytes(final_path: Path, data: bytes) -> None:
+    tmp = final_path.with_suffix(final_path.suffix + ".tmp")
+    if tmp.exists():
+        tmp.unlink()
+    try:
+        with tmp.open("wb") as f:
+            f.write(data)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+    except BaseException:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+        raise
+    _atomic_replace(tmp, final_path)
+
+
+def _atomic_write_text(final_path: Path, text: str, encoding: str = "utf-8") -> None:
+    _atomic_write_bytes(final_path, text.encode(encoding))
 
 
 def _dictify_namedtuples(value: Any) -> Any:
@@ -140,11 +258,8 @@ def save_policy_bundle(
                 + ", ".join(str(p) for p in existing)
             )
 
-    if compress:
-        np.savez_compressed(arrays_path, C_mat=C_mat, S_mat=S_mat, B_mat=B_mat)
-    else:
-        np.savez(arrays_path, C_mat=C_mat, S_mat=S_mat, B_mat=B_mat)
-
+    # Validate wealth grid BEFORE writing any artefact so we never produce a
+    # partial bundle on bad input.
     wealth_grid_arr = None
     if wealth_grid is not None:
         wealth_grid_arr = np.ascontiguousarray(wealth_grid, dtype=np.float64)
@@ -157,21 +272,34 @@ def save_policy_bundle(
                 f"wealth_grid size {wealth_grid_arr.size} does not match "
                 f"policy wealth axis {C_mat.shape[-1]}."
             )
-        np.save(wealth_grid_path, wealth_grid_arr)
+
+    # All writes go through atomic .tmp + os.replace so an interrupt mid-
+    # write (SIGKILL, reboot, OOM) leaves the *previous* good bundle
+    # intact rather than a half-written zip that fails to load on resume.
+    if compress:
+        _atomic_savez_compressed(
+            arrays_path, C_mat=C_mat, S_mat=S_mat, B_mat=B_mat,
+        )
+    else:
+        _atomic_savez(
+            arrays_path, C_mat=C_mat, S_mat=S_mat, B_mat=B_mat,
+        )
+
+    if wealth_grid_arr is not None:
+        _atomic_save(wealth_grid_path, wealth_grid_arr)
 
     if diagnostics is not None:
-        with diag_path.open("wb") as f:
-            pickle.dump(
-                _dictify_namedtuples(diagnostics), f,
-                protocol=pickle.HIGHEST_PROTOCOL,
-            )
+        diag_payload = pickle.dumps(
+            _dictify_namedtuples(diagnostics),
+            protocol=pickle.HIGHEST_PROTOCOL,
+        )
+        _atomic_write_bytes(diag_path, diag_payload)
 
     # Wealth-dynamics spec — drawn from run_config.solver_config if present;
-    # otherwise tagged "ccv_log" (the only spec the JAX solver accepts; the
-    # historic "simple_clamp" branch was removed in the JAX rewrite). Storing
-    # this at the top of the metadata makes it cheap to verify at load time
-    # that the simulator/diagnostics are run under the same spec the solver
-    # used.
+    # otherwise tagged "ccv_log" (the only spec the JAX solver accepts).
+    # Storing this at the top of the metadata makes it cheap to verify at
+    # load time that the simulator/diagnostics are run under the same spec
+    # the solver used.
     spec = "ccv_log"
     if run_config is not None:
         sc = run_config.get("solver_config") if isinstance(run_config, dict) else None
@@ -223,8 +351,7 @@ def save_policy_bundle(
     if run_config is not None:
         metadata["run_config"] = _to_jsonable(run_config)
 
-    with meta_path.open("w", encoding="utf-8") as f:
-        json.dump(metadata, f, indent=2)
+    _atomic_write_text(meta_path, json.dumps(metadata, indent=2))
 
     return out
 
@@ -301,10 +428,6 @@ def load_policy_bundle(
     return C_mat, S_mat, B_mat, diagnostics, metadata
 
 
-# ---------------------------------------------------------------------------
-# Simulation data save / load
-# ---------------------------------------------------------------------------
-
 def _sanitize_label(label: str) -> str:
     """Convert a human-readable label to a safe filename stem."""
     safe = label.strip().lower()
@@ -377,7 +500,7 @@ def save_sim_data(
         else:
             non_array[k] = v
 
-    np.savez_compressed(arrays_path, **array_kw)
+    _atomic_savez_compressed(arrays_path, **array_kw)
 
     metadata = {
         "label": label,
@@ -391,8 +514,7 @@ def save_sim_data(
     if sim_config is not None:
         metadata["sim_config"] = _to_jsonable(sim_config)
 
-    with meta_path.open("w", encoding="utf-8") as f:
-        json.dump(metadata, f, indent=2)
+    _atomic_write_text(meta_path, json.dumps(metadata, indent=2))
 
     return arrays_path
 

@@ -1,0 +1,37 @@
+\begin{table}[!htbp]
+\centering
+\small
+\setlength{\tabcolsep}{14pt}
+\renewcommand{\arraystretch}{1.45}
+\caption{Sample Statistics}
+\label{tab:sample_moments}
+\newsavebox{\momentsbox}
+\sbox{\momentsbox}{%
+\begin{tabular}{l r r r}
+\toprule
+\specialrule{\heavyrulewidth}{1.5pt}{2pt}
+Sample moment & $\lambda = 0$ & $\lambda = 0.5$ & $\lambda = 1$ \\
+\midrule
+(1)\ $E[\mathrm{xr}] + \sigma^2(\mathrm{xr})/2$ & $\phantom{-}0.067$ & $\phantom{-}0.067$ & $\phantom{-}0.067$ \\
+(2)\ $\sigma(\mathrm{xr})$ & $\phantom{-}0.193$ & $\phantom{-}0.193$ & $\phantom{-}0.193$ \\
+(3)\ $\mathrm{SR} = (1)/(2)$ & $\phantom{-}0.346$ & $\phantom{-}0.346$ & $\phantom{-}0.346$ \\
+\addlinespace[4pt]
+(4)\ $E[\mathrm{xb}] + \sigma^2(\mathrm{xb})/2$ & $\phantom{-}0.000$ & $\phantom{-}0.004$ & $\phantom{-}0.008$ \\
+(5)\ $\sigma(\mathrm{xb})$ & $\phantom{-}0.059$ & $\phantom{-}0.058$ & $\phantom{-}0.063$ \\
+(6)\ $\mathrm{SR} = (4)/(5)$ & $\phantom{-}0.005$ & $\phantom{-}0.071$ & $\phantom{-}0.129$ \\
+\addlinespace[4pt]
+(7)\ $E[y_1]$ & $\phantom{-}0.020$ & $\phantom{-}0.020$ & $\phantom{-}0.020$ \\
+(8)\ $\sigma(y_1)$ & $\phantom{-}0.029$ & $\phantom{-}0.029$ & $\phantom{-}0.029$ \\
+\addlinespace[4pt]
+(9)\ $E[\mathrm{cape}]$ & $-2.727$ & $-2.727$ & $-2.727$ \\
+(10)\ $\sigma(\mathrm{cape})$ & $\phantom{-}0.436$ & $\phantom{-}0.436$ & $\phantom{-}0.436$ \\
+\addlinespace[4pt]
+(11)\ $E[\mathrm{spr}]$ & $\phantom{-}0.000$ & $\phantom{-}0.004$ & $\phantom{-}0.007$ \\
+(12)\ $\sigma(\mathrm{spr})$ & $\phantom{-}0.015$ & $\phantom{-}0.016$ & $\phantom{-}0.018$ \\
+\bottomrule
+\end{tabular}%
+}
+\usebox{\momentsbox}
+\par\vspace{4pt}
+\parbox{\wd\momentsbox}{\footnotesize \textit{Notes:} N = 92 annual observations (1920--2011). All variables in log units. $\mathrm{xr}$ is the excess log stock return; $\mathrm{xb}$ is the excess log long-bond return (both net of the log short rate). $y_1$ is the log short yield, $\mathrm{cape}$ is the log cyclically-adjusted price-earnings ratio, and $\mathrm{spr}$ is the term spread. Sharpe ratios are Jensen-adjusted: $\mathrm{SR} = (E[x] + \tfrac{1}{2}\hat{\sigma}_x^{2})/\hat{\sigma}_x$. By construction, $\mathrm{xr}$ moments are invariant to $\lambda$ and $E[\mathrm{spr}] = 0$ at $\lambda = 0$ (the EH-coherent restriction).}
+\end{table}

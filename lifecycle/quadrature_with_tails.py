@@ -54,10 +54,6 @@ import numpy as np
 from scipy.special import roots_hermite
 
 
-# =============================================================================
-# 1D rule: Gauss-Hermite with prescribed tail nodes
-# =============================================================================
-
 def _even_moment(k: int) -> float:
     """E[z^(2k)] for z ~ N(0,1):  1, 1, 3, 15, 105, 945, ..."""
     if k == 0:
@@ -225,13 +221,11 @@ def gauss_hermite_prescribed_tails(K: int, Z: float) -> tuple[np.ndarray, np.nda
     )
 
 
-# =============================================================================
 # Tensor-product wrappers (legacy single-axis interface, kept for self-test).
 # Production code wires Lobatto into `get_return_quadrature` /
 # `get_state_quadrature` directly via the `lobatto_Z` argument; these
 # single-axis wrappers are retained because the self-test suite below
 # exercises them and they are convenient one-off entry points.
-# =============================================================================
 
 def _tensor_product_quadrature(grids_z, grids_w, Sigma):
     """Stitch per-axis 1D rules into a tensor product, then apply Cholesky transform."""
@@ -310,9 +304,7 @@ def get_state_quadrature_with_axis_tails(model, K_per_dim, axis: int, Z: float):
     return _tensor_product_quadrature(grids_z, grids_w, model.Sigma_ss)
 
 
-# =============================================================================
 # Validation suite (run as `python -m lifecycle.quadrature_with_tails`)
-# =============================================================================
 
 if __name__ == "__main__":
     import sys
@@ -321,7 +313,8 @@ if __name__ == "__main__":
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
 
-    from lifecycle.var import build_nominal_system1_var_config_hardcoded
+    # Validation suite: use the real-yields hardcoded VAR.
+    from lifecycle.var import build_real_full_var_config_hardcoded
     from lifecycle.precompute import build_model
     from lifecycle.discretization import get_return_quadrature, get_state_quadrature
 
@@ -339,7 +332,7 @@ if __name__ == "__main__":
         "pe": 0.044, "mu_eps1": 0.134, "sigma_eps1": 0.762,
         "sigma_eps2": 0.055, "constrained": False,
     }
-    model = build_model(BASE_CFG, build_nominal_system1_var_config_hardcoded(), verbose=False)
+    model = build_model(BASE_CFG, build_real_full_var_config_hardcoded(), verbose=False)
     Sigma_r_sym = 0.5 * (model.Sigma_r_cond + model.Sigma_r_cond.T)
     L_r = np.linalg.cholesky(Sigma_r_sym)
     Sigma_s_sym = 0.5 * (model.Sigma_ss + model.Sigma_ss.T)
@@ -375,9 +368,8 @@ if __name__ == "__main__":
     print("2.  Tensor-product return quadrature: mean=0, cov=Sigma_r_cond")
     print("=" * 72)
     print(f"    {'config':<55}  {'|sumw-1|':>10}  {'|mean|':>10}  {'|cov-S|':>10}")
-    # Post rtb-as-state: return block is (xr, xb), so axis 0 = xr and
-    # axis 1 = xb (the bond residual). The legacy "tails on rtb" axis-0
-    # case is dropped — rtb no longer lives in the return block.
+    # Return block is (xr, xb): axis 0 = xr and axis 1 = xb (the bond
+    # residual). rtb is in the state block, not the return block.
     cases = [
         ("axis=1, Z=3, K=(5,3) [tails on xb]",   1, 3.0, (5, 3)),
         ("axis=1, Z=4, K=(5,3) [tails on xb]",   1, 4.0, (5, 3)),
@@ -398,7 +390,7 @@ if __name__ == "__main__":
     print("3.  Bond-residual tail coverage: Hermite vs prescribed-tail rules")
     print("=" * 72)
     print(f"    {'rule':<55}  {'min(xb_resid)':>14}  {'max(xb_resid)':>14}")
-    # Post rtb-as-state: return block is (xr, xb); xb is at column 1.
+    # Return block is (xr, xb); xb is at column 1.
     for K in [(5, 3), (5, 5), (5, 7)]:
         r, _ = get_return_quadrature(model, n_nodes=K)
         print(f"    {'Hermite K=' + str(K):<55}  {r[:,1].min():>14.4f}  {r[:,1].max():>14.4f}")

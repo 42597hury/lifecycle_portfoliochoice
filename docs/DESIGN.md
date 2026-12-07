@@ -1,4 +1,4 @@
-# LIFECYCLE PORTFOLIO CHOICE MODEL -- FULL CONTEXT DOCUMENT
+# Model Design
 
 ## State-Return Separation Architecture with Stocks, Long Real Bonds, and Bills
 
@@ -611,7 +611,7 @@ disc_config = DiscretizationConfig(
     state_n_stds=2.0,              # scalar (broadcast) OR length-3 sequence for
                                    # per-axis half-width in standardized u-coords
                                    # (cholesky mode) or physical sigma_stat units
-                                   # (lyapunov-axis mode). Per-axis added 2026-04-30.
+                                   # (lyapunov-axis mode).
     n_z=11,
     n_eps_nodes=5,
     n_ret_nodes_1d=2,   # int K -> uniform K^n_ret nodes; also accepts a

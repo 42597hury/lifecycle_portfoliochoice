@@ -1,4 +1,4 @@
-# CONVENTIONS — TIMING, INDEXING, UNITS, AND SIGN CONVENTIONS
+# Conventions: Timing, Indexing, Units and Signs
 
 **Purpose:** Single source of truth for every convention that cuts across modules.
 Read this before changing any module, and cross-check against

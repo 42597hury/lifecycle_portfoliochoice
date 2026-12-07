@@ -1,4 +1,4 @@
-# LABOUR INCOME AND SOCIAL SECURITY -- VALIDATION DOCUMENT
+# Labour Income and Social Security
 
 **Purpose:** Consolidate everything about the labour income process, tax schedule,
 pension formula, and their discretizations in one place. Close out validation
@@ -519,47 +519,47 @@ longer sits below the policy-interpolation floor.
 
 Checked items, with a short note where relevant.
 
-- [x] **Theoretical income process correct** — three components (deterministic
+- **Theoretical income process correct** — three components (deterministic
       age profile, persistent z with mixture innovations, transitory eps) match
       Guvenen et al. (2021) / Catherine (2025) specification.
-- [x] **Parameters match Catherine** — verified by user against source.
-- [x] **Tax brackets correct** — 2019 TCJA single-filer boundaries match to
+- **Parameters match Catherine** — verified by user against source.
+- **Tax brackets correct** — 2019 TCJA single-filer boundaries match to
       within 1.3% (rounding error from $54,100 unit); cumulative tax amounts
       internally consistent; payroll cap of 2.5 matches SS taxable max.
-- [x] **Model units understood** — 1 unit = SSA Average Wage Index ≈ $54,100
+- **Model units understood** — 1 unit = SSA Average Wage Index ≈ $54,100
       (2019); anchored via Catherine's `initial_wealth = 0.1 = $5,400`.
-- [x] **Age-earnings polynomial uses calendar ages** — not age-from-zero;
+- **Age-earnings polynomial uses calendar ages** — not age-from-zero;
       `exp(f(22)) ≈ $10k`, `exp(f(46)) ≈ $35k` are economically sensible.
-- [x] **PIA bend points correct** — 0.21 and 1.25 match 2019 SSA values
+- **PIA bend points correct** — 0.21 and 1.25 match 2019 SSA values
       ($926 and $5,583/month) to within ~2%.
-- [x] **PIA replacement rates correct** — 90/32/15 match SSA exactly.
-- [x] **AIME approximation documented** — we deviate from Catherine's explicit
+- **PIA replacement rates correct** — 90/32/15 match SSA exactly.
+- **AIME approximation documented** — we deviate from Catherine's explicit
       career-earnings state; justification (rho ≈ 1) and limitation
       (path-dependence lost) recorded in Section 3.1.
-- [x] **Pension formula numerically verified** — at all 11 z-grid points the
+- **Pension formula numerically verified** — at all 11 z-grid points the
       code matches manual PIA + income-tax computation to machine precision;
       AIME cap binds at the top 4 grid points as expected.
-- [x] **Pension replacement rates sensible** — z=0 gets 63% of career-average
+- **Pension replacement rates sensible** — z=0 gets 63% of career-average
       after-tax income and 49% of peak after-tax; low earners ~100% (90% PIA
       band dominates); high earners fall sharply due to AIME cap. Matches
       Catherine (2025) reference values.
-- [x] **Payroll tax rate (10.6%) identified** — equals the OASI (Old-Age and
+- **Payroll tax rate (10.6%) identified** — equals the OASI (Old-Age and
       Survivors Insurance) combined employer+employee portion of FICA.
       Excludes the 1.8% Disability Insurance component, which is consistent
       with a model that has no disability risk.
-- [x] **Pension exempt from payroll tax** — the code applies only the 7-bracket
+- **Pension exempt from payroll tax** — the code applies only the 7-bracket
       income tax to pension benefits (no 10.6% payroll). Economically correct:
       real US SS benefits are not subject to FICA.
-- [x] **z initial condition treatment** — the solver makes no assumption about
+- **z initial condition treatment** — the solver makes no assumption about
       initial z (it solves at every grid point). The simulation offers three
       options (`"median"`, `"stationary"`, `"normal"`) with `"stationary"` as
       the default.
-- [x] **Stationary wage index (L̄ = 1) assumption noted** — Catherine (2025)
+- **Stationary wage index (L̄ = 1) assumption noted** — Catherine (2025)
       eq. 20 uses a time-varying wage index, but in a stationary economy
       `L̄_t = 1` for all t. Our model inherits this: tax brackets, payroll cap,
       and bend points are all pinned to the 2019 AWI snapshot and not indexed
       over time. Standard in lifecycle literature.
-- [x] **z-grid is Tauchen (mixture-generalized), correctly implemented** —
+- **z-grid is Tauchen (mixture-generalized), correctly implemented** —
       `discretize_income_ar1_mixture()` in
       [discretization.py:294](discretization.py#L294) is mathematically
       Tauchen (1986) with the single generalization that the conditional CDF
@@ -581,7 +581,7 @@ Checked items, with a short note where relevant.
       Note: `Pi_z` itself is produced as a diagnostic but is **not used** by
       the solver, which integrates `z_{t+1}` via GH quadrature on η directly
       (see next item / Section 4.6).
-- [x] **Grid-width coverage adequate under current calibration** — MC of the
+- **Grid-width coverage adequate under current calibration** — MC of the
       stationary distribution of `z` (1M-2M draws, long burn-in with mixture
       innovations) shows `P(|z| > 3σ_z) ≈ 0.27%`, essentially identical to
       the Gaussian figure. Despite η being skewed and fat-tailed, `ρ = 0.991`
@@ -591,7 +591,7 @@ Checked items, with a short note where relevant.
       as a mild left-tail asymmetry (`P(z < -3σ_z) ≈ 4×·P(z > +3σ_z)`),
       which is not large enough at current parameters to motivate an
       asymmetric grid.
-- [x] **Boundary clipping checked and not visibly distorting policies** —
+- **Boundary clipping checked and not visibly distorting policies** —
       when `z_next = ρ·z_i + η_k` lands outside the grid, the solver
       bracketing at [solver.py:381](solver.py#L381) (`bracket_uniform`)
       clips `iz_lo` and `frac_z` — effectively evaluating `V` at the
@@ -610,7 +610,7 @@ Checked items, with a short note where relevant.
       would not. If higher confidence is needed before a production run,
       Tier-2 (widen `n_stds` at constant `dz`) would give a quantitative
       bound; not performed now.
-- [x] **Judd-mixture quadrature for η reproduces mixture moments** —
+- **Judd-mixture quadrature for η reproduces mixture moments** —
       the rule in [discretization.py:440](discretization.py#L440) (Judd
       1998 construction directly on the mixture density) was tested
       against the closed-form mixture moments at the calibrated
@@ -639,7 +639,7 @@ Checked items, with a short note where relevant.
       validates the discretization of the
       *innovation* η; the stationary `z` distribution differs (AR(1)
       with ρ=0.991 smooths η toward Gaussian — see prior item).
-- [x] **Judd-mixture quadrature for ε reproduces mixture moments** —
+- **Judd-mixture quadrature for ε reproduces mixture moments** —
       analogous check to the η entry for the transitory shock at
       [discretization.py:414](discretization.py#L414). Calibrated
       parameters: `pe=0.044, μ_1=0.134, σ_1=0.762, σ_2=0.055`, with
@@ -662,7 +662,7 @@ Checked items, with a short note where relevant.
       sufficient for FOC accuracy at high γ — see §4.8 for the
       production node-selection guidance and the heavy-tail wall at
       γ ≥ 5.
-- [x] **Judd quadrature is API- and orchestration-compatible** —
+- **Judd quadrature is API- and orchestration-compatible** —
       under the migration from concatenated-GH-per-component to
       Judd-on-the-mixture, `disc_config.n_eta_nodes` and
       `disc_config.n_eps_nodes` now mean the **total** node count (no
@@ -676,7 +676,7 @@ Checked items, with a short note where relevant.
       `metadata.json` integers from pre-migration runs refer to
       *half* the node count under the new convention; reload preserves
       polynomial-exactness order but not the original node count.
-- [x] **Precomputed working-income table is wired correctly** —
+- **Precomputed working-income table is wired correctly** —
       `_precompute_working_income()` at
       [precompute.py:587](precompute.py#L587) builds a shape
       `(n_age, n_z, n_eps)` table via broadcasting:
@@ -699,7 +699,7 @@ Checked items, with a short note where relevant.
       extreme tails produced by the rare-component ε × top-z corner.
       The table is now used only for simulation warmup and diagnostics;
       the solver computes income on-the-fly (next item).
-- [x] **Solver income is computed on-the-fly and matches the scalar
+- **Solver income is computed on-the-fly and matches the scalar
       reference exactly** — the working-age FOC in
       [solver.py](solver.py) no longer interpolates income in `z`. For
       each `(k_eta, i_e)` the solver evaluates
@@ -727,7 +727,7 @@ Checked items, with a short note where relevant.
       the true (concave-in-`z` after-tax income) function. All such
       overshoots vanish once income is evaluated pointwise from
       continuous `z_next`.
-- [ ] **Labour income ↔ return covariance** — deferred. The `z` process
+- **Labour income ↔ return covariance** — deferred. The `z` process
       could in principle correlate with financial returns through the VAR
       structure (`Sigma_rs`), giving human capital a stock- or bond-like
       character that affects optimal portfolios. Decision pushed to after

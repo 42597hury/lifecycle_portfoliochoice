@@ -1,4 +1,4 @@
-# UTILITY, MORTALITY, AND BEQUEST — VALIDATION DOCUMENT
+# Utility, Mortality and Bequest
 
 **Purpose:** Consolidate the specification, implementation mapping, and validation
 status of the three components of the agent's objective function: CRRA consumption
@@ -649,7 +649,7 @@ dimensions because `Σ w_η · Σ w_ε = 1`. Total weight sums to 1 because:
 
 ### 5.1 CRRA Utility
 
-- [x] **Functional forms algebraically correct** — `create_utility_functions(gamma)`
+- **Functional forms algebraically correct** — `create_utility_functions(gamma)`
       at [model.py:266](model.py#L266) implements the standard CRRA utility,
       marginal utility, and inverse marginal utility. For γ ≠ 1:
       `u(c) = c^{1-γ}/(1-γ)`, `u'(c) = c^{-γ}`, `u'^{-1}(μ) = μ^{-1/γ}`.
@@ -659,13 +659,13 @@ dimensions because `Σ w_η · Σ w_ε = 1`. Total weight sums to 1 because:
       inverts `u'` (solve `μ = c^{-γ}` → `c = μ^{-1/γ}`).
       Note: this factory is a legacy entry point; production code uses the
       module-level `crra_u / crra_uprime / crra_uprime_inv` closures.
-- [x] **Consistency: u'_inv(u'(c)) = c** — By substitution:
+- **Consistency: u'_inv(u'(c)) = c** — By substitution:
       `u'^{-1}(u'(c)) = (c^{-γ})^{-1/γ} = c^{γ/γ} = c`. For γ = 1:
       `u'^{-1}(u'(c)) = 1/(1/c) = c`. Exact algebraic identity.
-- [x] **γ = 1 special case handled** — The log utility branch is a separate
+- **γ = 1 special case handled** — The log utility branch is a separate
       code path inside `create_utility_functions` rather than a limit
       computation, avoiding the `0/0` indeterminacy of `c^0 / 0`.
-- [x] **u' enters the Euler equation correctly** — The solver computes
+- **u' enters the Euler equation correctly** — The solver computes
       `mu_alive = c_next ** (-gamma)` which equals `u'(c_{t+1})`. This is
       weighted by `ψ` and combined with `mu_bequest` weighted by `(1-ψ)`.
       The product `mu_comb * R_p` is accumulated as `e_sum` (the Euler sum),
@@ -676,7 +676,7 @@ dimensions because `Σ w_η · Σ w_ε = 1`. Total weight sums to 1 because:
       `V_dot = E[mu_comb * R_p]` as the un-discounted expectation.
       β is applied only at the EGM inversion ([solver.py:1383](solver.py#L1383)):
       `beta_e = jnp.maximum(beta * V_dot, euler_inv_floor)`.
-- [x] **EGM inversion equals u'^{-1}(β · euler_sum)** — The code at
+- **EGM inversion equals u'^{-1}(β · euler_sum)** — The code at
       [solver.py:1383](solver.py#L1383) (shared `_egm_scan_cell`, used by
       retirement, working-age, and terminal kernels):
       `beta_e = jnp.maximum(beta * V_dot, euler_inv_floor)` then
@@ -699,7 +699,7 @@ dimensions because `Σ w_η · Σ w_ε = 1`. Total weight sums to 1 because:
 > Jacobian, identity check vs. solver) still hold with `W/A` replaced by
 > `W/A + δ`; the `delta → 0` limit recovers the originally audited code path.
 
-- [x] **Functional forms match Catherine (2025) eqs. 21–22** —
+- **Functional forms match Catherine (2025) eqs. 21–22** —
       `bequest_utility` ([model.py:343](model.py#L343)):
       `b_bar * C_bar**(1-gamma)/(1-gamma)` with `C_bar = max(W,0)/A + delta`.
       Matches Catherine eq. 21 in the delta→0 limit. `bequest_marginal`
@@ -707,16 +707,16 @@ dimensions because `Σ w_η · Σ w_ε = 1`. Total weight sums to 1 because:
       W>0; else 0. `bequest_marginal_inv` ([model.py:380](model.py#L380)):
       `A * max((mu*A/b_bar)**(-1/gamma) - delta, 0)`. All three traced
       line-by-line against the paper equations (with delta shift included).
-- [x] **Marginal is the derivative of level** — Differentiating
+- **Marginal is the derivative of level** — Differentiating
       `b(W) = b̄ · (W/A + δ)^{1-γ}/(1-γ)` w.r.t. W:
       `b'(W) = b̄ · (1-γ)·(W/A + δ)^{-γ}·(1/A) / (1-γ) = b̄ · (W/A + δ)^{-γ}/A`.
       Matches `bequest_marginal`.
-- [x] **Inverse marginal is algebraically correct** — Starting from
+- **Inverse marginal is algebraically correct** — Starting from
       `μ = b̄ · (W/A + δ)^{-γ}/A`, solve: `(W/A + δ)^{-γ} = μA/b̄`,
       `W/A + δ = (μA/b̄)^{-1/γ}`, `W = A · ((μA/b̄)^{-1/γ} - δ)`. Matches
       `bequest_marginal_inv` at [model.py:380](model.py#L380), which also
       clamps `W ≥ 0` for `μ > μ_max = b̄·δ^{-γ}/A`.
-- [x] **Second derivative (Jacobian) correct** — In `bequest_mu_and_mup`
+- **Second derivative (Jacobian) correct** — In `bequest_mu_and_mup`
       ([solver.py:484](solver.py#L484)):
       `mup = -gamma * mu / (A * C_bar)` where `C_bar = W/A + delta`.
       Deriving: `b''(W) = b̄·(-γ)(W/A + δ)^{-γ-1}·(1/A)/A
@@ -727,7 +727,7 @@ dimensions because `Σ w_η · Σ w_ε = 1`. Total weight sums to 1 because:
       Note: the production solver path does **not** include a bankruptcy clamp
       — under CCV log-wealth dynamics `s · exp(r_p)` is strictly positive, so
       the unguarded form is used (see docstring at solver.py:484).
-- [x] **Annuity factor uses current-period state** — `annuity_factor_is`
+- **Annuity factor uses current-period state** — `annuity_factor_is`
       at each FOC call is `annuity_factors[i_s]`, indexed by the current
       financial state. Traced: [precompute.py:355–365](precompute.py#L355-L365)
       builds the array via `annuity_factor(_y_1, _spr, model.b_bar)` from
@@ -738,7 +738,7 @@ dimensions because `Σ w_η · Σ w_ε = 1`. Total weight sums to 1 because:
       This matches Catherine's timing subscript r_{ft} (eq. 22) — the annuity
       is priced at the time-t state, not the next-period state. Note: the
       yield framework is the real-yields VAR (see Section 2.5).
-- [x] **Bequeathed wealth = invested savings only** — In `retirement_foc_jac_ccv`
+- **Bequeathed wealth = invested savings only** — In `retirement_foc_jac_ccv`
       ([solver.py:1126–1129](solver.py#L1126-L1129)): `sR_p = s_val * R_p`,
       then bequest `bequest_mu_and_mup(sR_p, A_is, ...)`. Alive branch adds
       income: `x_next = sR_p + pension_next_z`. In `working_foc_jac_ccv`
@@ -746,7 +746,7 @@ dimensions because `Σ w_η · Σ w_ε = 1`. Total weight sums to 1 because:
       for bequest; alive branch adds income via `income_next_table` quadrature.
       Dead branch receives no income. Matches the timing: death occurs between
       t and t+1, before income arrives.
-- [x] **β discounts both branches equally** — In `retirement_foc_jac_ccv`
+- **β discounts both branches equally** — In `retirement_foc_jac_ccv`
       ([solver.py:1180–1192](solver.py#L1180-L1192)):
       `mu_comb = psi_z * mu_alive + prob_death * mu_bq` and
       `e_sum = jnp.sum(weight_kv_kr * mu_comb * R_p)`. In `working_foc_jac_ccv`,
@@ -756,7 +756,7 @@ dimensions because `Σ w_η · Σ w_ε = 1`. Total weight sums to 1 because:
       `beta_e = jnp.maximum(beta * V_dot, ...)` then
       `c_opt = beta_e ** (-1.0 / gamma)` applies a single β to the combined
       alive+dead sum.
-- [x] **Bequest hoist optimization valid** — In `working_foc_jac_ccv`, the
+- **Bequest hoist optimization valid** — In `working_foc_jac_ccv`, the
       bequest contribution is computed once per `(k_v, k_r)` and accumulated
       outside the `(k_eta, i_e)` loops ([solver.py:1235–1251](solver.py#L1235-L1251)):
       `mu_bq, mup_bq = bequest_mu_and_mup(sR_p, A_is, ...)` then
@@ -768,7 +768,7 @@ dimensions because `Σ w_η · Σ w_ε = 1`. Total weight sums to 1 because:
       and verified in LABOUR.md Section 5). Therefore accumulating the bequest
       factor once per `(k_v, k_r)` is equivalent to multiplying by
       `Σ w_eta * Σ w_eps = 1`.
-- [x] **Terminal age structure** — At age 99, death is certain (ψ = 0). The
+- **Terminal age structure** — At age 99, death is certain (ψ = 0). The
       terminal Bellman `V_T = max u(c) + β·E[b(aR_p)]` is solved by EGM on the
       savings grid via `_solve_terminal_at_i_s`
       ([solver.py:1480](solver.py#L1480)). For each savings point `s`,
@@ -782,7 +782,7 @@ dimensions because `Σ w_η · Σ w_ε = 1`. Total weight sums to 1 because:
       homogeneity factoring (giving closed-form `c* = W·ratio/(1+ratio)`)
       still holds analytically, but the production solver uses the EGM path
       for generality.
-- [x] **Terminal portfolio gradient and Hessian** —
+- **Terminal portfolio gradient and Hessian** —
       `terminal_foc_jac_ccv` ([solver.py:927](solver.py#L927)) computes
       the bequest-marginal-weighted FOC and Jacobian. `foc_s = sum(wmu * dRp_das)`
       and `foc_b = sum(wmu * dRp_dab)` give the portfolio optimality conditions.
@@ -791,13 +791,13 @@ dimensions because `Σ w_η · Σ w_ε = 1`. Total weight sums to 1 because:
       CCV log-return curvature. Hessian is symmetric by construction
       (`J_sb = sum(jac_lin * dRp_das * dRp_dab + extra_sb)` with both
       factors entering symmetrically).
-- [ ] **Annuity discount rate decision** — The choice of which yield to use
+- **Annuity discount rate decision** — The choice of which yield to use
       in the annuity factor is not yet finalized. See Section 2.5 for the
       options under consideration and bias analysis.
 
 ### 5.3 Mortality
 
-**Bug fix applied (2026-04-19):** `life_expectancy_at_40()` previously had an
+**Note.** An earlier version of `life_expectancy_at_40()` had an
 off-by-one error that added `S(40) = 1` (the trivial probability of being alive
 at 40) to the curtate expectation sum, inflating LE by exactly 1.0 year. The
 fix ensures survival is updated *before* accumulation (see the current loop
@@ -806,7 +806,7 @@ calibrated χ values to be ~9% too high.
 
 #### 5.3.1 SSA Life Table Integrity
 
-- [x] **SSA 2017 life table correctly sourced** — `SSA_DEATH_PROB_2017` at
+- **SSA 2017 life table correctly sourced** — `SSA_DEATH_PROB_2017` at
       [mortality.py:63](mortality.py#L63) contains gender-averaged death
       probabilities for ages 0–119 from the SSA 2017 Period Life Table
       (2020 Trustees Report). Catherine (2025, Sec. 5.1) confirms this is
@@ -818,22 +818,22 @@ calibrated χ values to be ~9% too high.
 
 #### 5.3.2 Chetty Calibration Targets
 
-- [x] **Chetty et al. (2016) targets correctly sourced** —
+- **Chetty et al. (2016) targets correctly sourced** —
       `CHETTY_EXPECTED_AGE_AT_DEATH` at [mortality.py:111](mortality.py#L111)
       contains expected age at death (= 40 + le_raceadj) by income percentile,
       gender-averaged, race-adjusted, pooled 2001–2014. 100 integer
       percentiles (1–100); p100−p1 gap = 12.34 years, consistent with Chetty
       headline numbers (men: 14.59 vs paper's 14.6; women: 10.09 vs 10.1).
-- [x] **Interpolation function correct** — `chetty_expected_age_at_death()`
+- **Interpolation function correct** — `chetty_expected_age_at_death()`
       at [mortality.py:140](mortality.py#L140) returns exact values at integer
       percentiles and linear interpolates between them. Note: the Chetty data
       has minor local non-monotonicities (e.g. p50 > p51) reflecting
       measurement noise in the underlying data; the interpolation correctly
       tracks these.
 
-#### 5.3.3 Life Expectancy Formula (Post-Fix)
+#### 5.3.3 Life Expectancy Formula
 
-- [x] **Life expectancy computation correct** — `life_expectancy_at_40(chi)`
+- **Life expectancy computation correct** — `life_expectancy_at_40(chi)`
       at [mortality.py:166](mortality.py#L166) computes
       `LE@40 = 40 + Σ_{k=1}^{ω-40} ₖp₄₀` where
       `ₖp₄₀ = Π_{s=40}^{39+k}(1-min(χ·m(s),1))`.
@@ -842,15 +842,15 @@ calibrated χ values to be ~9% too high.
 
 #### 5.3.4 σ_z and Percentile Mapping
 
-- [x] **σ_z computation correct** — `compute_sigma_z()` at
+- **σ_z computation correct** — `compute_sigma_z()` at
       [mortality.py:264](mortality.py#L264) computes the total mixture variance
       `Var(η) = Σ_k π_k(σ_k² + (μ_k - μ̄)²)` and divides by `(1-ρ²)`. With
       production parameters, `σ_z = 1.870`.
-- [x] **z-to-percentile mapping uses correct σ_z** — The Gaussian CDF
+- **z-to-percentile mapping uses correct σ_z** — The Gaussian CDF
       `Φ(z/σ_z)` is an adequate approximation for the unconditional z
       distribution. With ρ = 0.991, the CLT pulls z sharply toward Gaussian.
       See Section 3.11 for the quantified Monte Carlo bias bound.
-- [x] **Percentiles clipped to [1, 100]** — At [mortality.py:253](mortality.py#L253),
+- **Percentiles clipped to [1, 100]** — At [mortality.py:253](mortality.py#L253),
       `percentiles = np.clip(percentiles, 1.0, 100.0)`. This ensures the
       Chetty interpolation never extrapolates outside the data range.
       With `n_z=11` and `σ_z=1.87`, the two lowest z-grid points both clip
@@ -859,7 +859,7 @@ calibrated χ values to be ~9% too high.
 
 #### 5.3.5 χ Calibration
 
-- [x] **χ(z_i) root-finding procedure correct** — `_solve_chi()` at
+- **χ(z_i) root-finding procedure correct** — `_solve_chi()` at
       [mortality.py:205](mortality.py#L205) uses `scipy.optimize.brentq` to
       find χ such that `life_expectancy_at_40(χ) = target`. Brent's method is
       bracketed in [chi_lo=0.01, chi_hi=20.0] with tolerance `xtol=1e-10`.
@@ -867,7 +867,7 @@ calibrated χ values to be ~9% too high.
       happen at extreme percentiles), the closer endpoint is returned.
       χ is monotonically decreasing across distinct percentiles (higher income
       → lower mortality scaling); χ range [0.43, 1.38], within plausible bounds.
-- [x] **Post-fix χ direction confirmed** — After the off-by-one fix, all
+- **Post-fix χ direction confirmed** — After the off-by-one fix, all
       χ values dropped by ~9% (range: −8.9% to −9.1%). Lower χ = lower
       mortality, which is correct: the old code overestimated LE by 1 year,
       so the solver had to push χ higher to compensate. Production χ values
@@ -876,37 +876,37 @@ calibrated χ values to be ~9% too high.
 
 #### 5.3.6 2D Survival Probability Array
 
-- [x] **survival_probs_2d has correct shape** — `build_survival_probs_2d()`
+- **survival_probs_2d has correct shape** — `build_survival_probs_2d()`
       at [mortality.py:276](mortality.py#L276) produces shape `(n_age, n_z)`.
       Construction: `out[t, iz] = 1 - min(chi_vec[iz] * m_table[ages[t]], 1.0)`.
       Ages span `[start_age, terminal_age]` = `[22, 99]`, so n_age = 78.
-- [x] **All values in valid range** — min = 0.526 (age 99, lowest z), max =
+- **All values in valid range** — min = 0.526 (age 99, lowest z), max =
       0.9996 (age 22, highest z). No survival probability equals 0 within
       the model horizon.
-- [x] **Monotonicity properties** — Decreasing in age from age 40 onward for
+- **Monotonicity properties** — Decreasing in age from age 40 onward for
       all z (mortality accelerates with age); increasing in z at every age
       (higher income → lower mortality → higher survival).
-- [x] **m(age, z) never exceeds 1 within model horizon** —
+- **m(age, z) never exceeds 1 within model horizon** —
       `max(χ) × max(m_baseline in [22,99]) = 1.375 × 0.345 = 0.474 < 1`.
       The `min(·, 1)` cap never binds within the model's age range.
-- [x] **Cumulative survival curves consistent** — Cumulative survival from
+- **Cumulative survival curves consistent** — Cumulative survival from
       age 22, computed by chaining `survival_probs_2d[t, iz]` period-by-period,
       gives P(survive to 99): lowest-z = 0.35%, highest-z = 20.2%.
 
 #### 5.3.7 Solver Integration
 
-- [x] **Correct indexing in solver** — The backward induction loop at
+- **Correct indexing in solver** — The backward induction loop at
       [solver.py:3088](solver.py#L3088) extracts `psi_t = survival_jnp[t, :]`
       which is shape `(n_z,)`. The `psi_t` vector is passed to the per-age
       kernel (retirement/working/boundary), which then passes the per-z slice
       `psi_z` to `bequest_mu_and_mup` and the mu_comb computation. The time
       index `t` is correct: `t = age - start_age`, so `t=0` maps to age 22
       and `t=77` maps to age 99.
-- [x] **Effective discount factor β·ψ < 1** — max(β·ψ) = 0.960 across all
+- **Effective discount factor β·ψ < 1** — max(β·ψ) = 0.960 across all
       (age, z) pairs. Comfortably below 1, ensuring Bellman equation convergence.
-- [x] **β·ψ monotone in z** — at every age, β·ψ is weakly increasing in z
+- **β·ψ monotone in z** — at every age, β·ψ is weakly increasing in z
       (higher income → longer effective planning horizon).
-- [x] **Terminal age survival probability** — At age 99 (the last period),
+- **Terminal age survival probability** — At age 99 (the last period),
       `survival_probs_2d[77, :]` is nonzero (range: [0.526, 0.852]) because
       `SSA_DEATH_PROB_2017[99] = 0.344` (not 1.0). However, the terminal
       solver `_solve_terminal_at_i_s` at [solver.py:1480](solver.py#L1480)
@@ -922,15 +922,15 @@ calibrated χ values to be ~9% too high.
 
 #### 5.3.8 Simulation Consistency
 
-- [x] **Death is Bernoulli(1−ψ_eff)** — At
+- **Death is Bernoulli(1−ψ_eff)** — At
       [simulation.py:358–361](simulation.py#L358-L361): `psi_eff` is linearly
       interpolated between adjacent z-grid points using `(iz_lo, frac_z)`
       (the same bracket as the policy lookup), then `survives = u[0] <= psi_eff`.
       An agent dies with probability `1 − ψ_eff(t, z)`.
-- [x] **Death timing matches Bellman** — Death is checked after consumption
+- **Death timing matches Bellman** — Death is checked after consumption
       and portfolio return but before next-period income, matching the solver's
       convention that bequeathed wealth = invested savings × R_p (no income).
-- [x] **No one survives past terminal_age** — `death_age` is capped at
+- **No one survives past terminal_age** — `death_age` is capped at
       `model.terminal_age` ([simulation.py:786](simulation.py#L786)) since the
       simulation only runs the scan for `n_age = terminal_age - start_age + 1`
       periods; any agent still alive at the last period is recorded as

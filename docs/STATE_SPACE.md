@@ -1,4 +1,4 @@
-# STATE SPACE — CANONICAL SHAPES, INDEXING, AND PORTFOLIO CONSTRAINTS
+# State Space: Shapes, Indexing and Portfolio Constraints
 
 **Purpose:** Single reference for every array shape, indexing system, and
 dimensional convention in the model. Answers "what shape should this array be?"
@@ -101,7 +101,7 @@ construction directly on the mixture density; polynomial exactness
 ### 3.1 The 3D State Vector
 
 The financial state `s_t` has three components.  The default ordering
-(production, since 2026-04-30) puts cape first so Cholesky `L[:, 0]` is a
+(production) puts cape first so Cholesky `L[:, 0]` is a
 pure-cape column, which makes per-axis `state_n_stds[0]` a clean cape knob:
 
 ```
@@ -285,7 +285,7 @@ is real-risk-free and read directly off the state as `log_R_bill = y_1`).
   giving `n_ret_quad = prod(K_i)` joint nodes (e.g. `(4,4) → 16`).
 
 Use the tuple form to refine the dimensions that matter most for the
-problem. As of 2026-04-30, `get_return_quadrature` uses a **Cholesky**
+problem. `get_return_quadrature` uses a **Cholesky**
 transform `r = z @ L^T` (consistent with `get_state_quadrature`), so the
 per-axis labels `(K_xr, K_xb)` are honest:
 

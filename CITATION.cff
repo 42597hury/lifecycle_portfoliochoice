@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the thesis."
+title: "Real Term Premia in Life-Cycle Portfolio Choice: code and data"
+authors:
+  - family-names: Ryberg
+    given-names: Hugo
+version: 1.0.0
+date-released: 2026-05-18
+license: MIT
+repository-code: "https://github.com/42597hury/lifecycle_portfoliochoice"
+preferred-citation:
+  type: thesis
+  title: "Real Term Premia in Life-Cycle Portfolio Choice"
+  authors:
+    - family-names: Ryberg
+      given-names: Hugo
+  institution:
+    name: "Stockholm School of Economics"
+  department: "Department of Economics"
+  thesis-type: "MSc thesis in Economics"
+  year: 2026
+  month: 5

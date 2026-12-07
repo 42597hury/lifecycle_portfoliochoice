@@ -1,4 +1,4 @@
-"""Phase 2 smoke: tiny config + solve_control window — exercises every kernel.
+"""Smoke test: tiny config + solve_control window — exercises every kernel.
 
 Coverage: full retirement (67..99 = 33 ages) + 5 working years (62..66) + the
 work->retire boundary at age 66. Per-cell cost is kept low by tiny grids and
@@ -21,7 +21,7 @@ from lifecycle.solver import run_lifecycle_solver
 tiny_disc = DiscretizationConfig(
     n_wealth=12, wealth_min=0.13, wealth_max=200.0,
     n_savings=12,
-    # Post real-yields pivot: 3-axis state vector (cape, spr, y_1).
+    # 3-axis financial state vector (cape, spr, y_1).
     state_grid_sizes=(2, 3, 3),
     state_grid_mode="cholesky",
     state_n_stds=(2.0, 2.25, 2.25),

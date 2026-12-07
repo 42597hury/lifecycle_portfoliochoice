@@ -36,7 +36,7 @@ assert len(jax.devices()) == 1, (
     "Set LIFECYCLE_DISABLE_VIRTUAL_CPUS=1 before any lifecycle import."
 )
 
-# Smaller config than verify/smoke.py — 3-axis post pivot.
+# Smaller config than verify/smoke.py — 3-axis state (cape, spr, y_1).
 small_disc = DiscretizationConfig(
     n_wealth=15, wealth_min=0.13, wealth_max=200.0,
     n_savings=15,

@@ -1,28 +1,21 @@
-# ── Python bytecode + Numba JIT caches ────────────────────────────────────────
+# ── Python bytecode ───────────────────────────────────────────────────────────
 __pycache__/
 *.pyc
 *.pyo
-*.nbc
-*.nbi
 
 # ── Test / tooling caches ────────────────────────────────────────────────────
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 
-# ── Run artifacts: large binary outputs of solver / diagnostics ──────────────
-# These are reproducible from the configs in configs/ and should not be in git.
+# ── Run artifacts: large binary outputs of the solver ────────────────────────
+# Reproducible with the scripts in runs/; too large for git (~95 GB).
 saved_runs/
-diagnostics_reports/
 
-# ── One-off investigation artifacts ──────────────────────────────────────────
-# 70 MB cache produced by scripts/investigation/_t9_min_rport_map.py.
-# Already excluded from AWS tarballs (see scripts/launch_run.py TARBALL_EXCLUDES).
-_t9_min_rport_map.npz
-
-# ── JAX migration verification outputs ───────────────────────────────────────
-# Large binary policy + simulation panels produced by verify_*.py smoke scripts.
+# ── Verification outputs ─────────────────────────────────────────────────────
+# Policy + simulation panels written by the verify/ smoke scripts, and bundle reports.
 verify_*.npz
+reports/
 
 # ── Temporary / scratch files ────────────────────────────────────────────────
 tmp_*
@@ -34,5 +27,6 @@ tmp_*
 .DS_Store
 Thumbs.db
 
-# ── Claude Code local-only state ─────────────────────────────────────────────
-.claude/scheduled_tasks.lock
+
+# Simulation caches written by the figure scripts (regenerated on first run)
+figures/out/_*.npz

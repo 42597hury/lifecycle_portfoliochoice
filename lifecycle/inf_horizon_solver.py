@@ -427,18 +427,15 @@ def _build_diagnostics(
     # ``EC_NEWTON_FAIL``). Real divergence almost never happens; what this
     # tally measures is "FORI strict-tolerance misses".
     #
-    # New canonical key: ``total_newton_strict_tol_misses`` /
-    # ``newton_strict_tol_misses_per_iter``. The old keys
+    # Canonical keys: ``total_newton_strict_tol_misses`` /
+    # ``newton_strict_tol_misses_per_iter``. The older keys
     # ``total_newton_failures`` / ``newton_failures_per_iter`` are retained
     # as aliases for backwards compatibility with saved bundles, analysis
-    # scripts, and tests (~80 consumers across the repo). Prefer the new
-    # keys in new code.
+    # scripts, and tests. Prefer the canonical keys in new code.
     #
-    # TODO(option-B): tease apart the two failure modes by introducing a
-    # distinct exit code for "ls_failed early-out" vs. "max_iter cap miss",
-    # then narrow this counter to genuine divergence. Out of scope for this
-    # rename pass — see fix(diagnostics) commit on
-    # fix/newton-failure-counter-semantics.
+    # A possible refinement is a distinct exit code for "line search
+    # exhausted" vs. "max_iter cap miss", which would let this counter be
+    # narrowed to genuine divergence.
     misses_per_iter_arr = np.asarray(
         newton_failures_per_iter[:n_iter_done], dtype=np.int64
     ).copy()
@@ -459,7 +456,7 @@ def _build_diagnostics(
         "final_xi_supnorm": float(xi_hist[-1]) if n_iter_done else float("nan"),
         "final_share_supnorm": float(share_hist[-1]) if n_iter_done else float("nan"),
         "final_stopping_supnorm": float(max(xi_hist[-1], share_hist[-1])) if n_iter_done else float("nan"),
-        # Canonical (post-rename) keys.
+        # Canonical keys.
         "total_newton_strict_tol_misses": total_strict_tol_misses,
         "newton_strict_tol_misses_per_iter": misses_per_iter_arr,
         # Deprecated aliases — same values, kept for backwards compatibility.
@@ -511,7 +508,7 @@ def run_infinite_horizon_solver(
     show_progress: bool = False,
     progress_every: int = 1,
     progress_probe_wealth: float | None = 22.0,   # SCF-median anchor; default ON so tail watchers see center-cell policies
-    progress_probe_state_idx: int | None = None,  # None → per-axis state center via ravel_multi_index (line 304-306)
+    progress_probe_state_idx: int | None = None,  # None → per-axis state center via ravel_multi_index (see _resolve_progress_probe_indices)
     progress_probe_z_idx: int | None = None,      # None → n_z // 2 (median z if heterogeneous)
 ):
     """Solve the stationary no-income, no-mortality benchmark by fixed-point
@@ -569,9 +566,9 @@ def run_infinite_horizon_solver(
     # Per-savings backward-iter warm-start buffer (mirrors run_lifecycle_solver's
     # ``as_grid_prev``/``ab_grid_prev``). For iteration 0 we have no per-savings
     # α-grid — the prepared ``S_old``/``B_old`` policies live on the *wealth*
-    # grid. Mid-wealth gather + broadcast across the savings axis gives the same
-    # iter-0 init the previous (Variant A) code used; iter 1+ then rolls forward
-    # the kernel's per-savings α-grid output (Variant B).
+    # grid. Mid-wealth gather + broadcast across the savings axis gives the
+    # iter-0 init (one scalar per (z, state) cell); iter 1+ then rolls forward
+    # the kernel's per-savings α-grid output (one seed per savings point).
     w_ref_idx = pc.n_w // 2
     init_a_s_arr = jnp.broadcast_to(
         jnp.asarray(S_old[:, :, w_ref_idx])[:, :, None],
@@ -619,18 +616,18 @@ def run_infinite_horizon_solver(
 
     t_start = time.time()
     interrupted = False
-    # Mirrors lifecycle/solver.py:2642 / 2755-2758: on Ctrl-C, fall through to
-    # _build_diagnostics + return so the caller can save a partial bundle. The
+    # Mirrors run_lifecycle_solver's KeyboardInterrupt handling: on Ctrl-C, fall
+    # through to _build_diagnostics + return so the caller can save a partial bundle. The
     # last fully-committed (C_old, S_old, B_old) and n_iter_done stay in sync
     # because both update at the *end* of each iteration body.
     try:
         for it in range(max_iter):
             c_old_jnp = jnp.asarray(C_old)
             # Per-savings backward-iter warm-start: iter 0 starts from a
-            # mid-wealth-gather broadcast (Variant A — see pre-loop setup);
-            # iter 1+ uses the previous iteration's converged per-savings α-grid
-            # (Variant B). Mirrors run_lifecycle_solver's per-savings warm-start
-            # in the time dimension.
+            # mid-wealth-gather broadcast (see pre-loop setup); iter 1+ uses
+            # the previous iteration's converged per-savings α-grid. Mirrors
+            # run_lifecycle_solver's per-savings warm-start in the time
+            # dimension.
             (c_new_jnp, s_new_jnp, b_new_jnp,
              as_grid_new_jnp, ab_grid_new_jnp,
              ni_jnp, nb_jnp, ec_jnp) = retirement_kernel(
@@ -662,7 +659,7 @@ def run_infinite_horizon_solver(
             C_old, S_old, B_old = C_next, S_next, B_next
             # Replace failed cells' stored α with a converged neighbor's α
             # before threading the per-savings buffer to the next iter's
-            # Variant B init. Cells that fail at iter k get neighbor-seeded
+            # warm start. Cells that fail at iter k get neighbor-seeded
             # for iter k+1 — over many iterations the neighbor's α diffuses
             # through the failure region, breaking the cold-init cascade.
             if solver_config.failure_seed_from_neighbor:

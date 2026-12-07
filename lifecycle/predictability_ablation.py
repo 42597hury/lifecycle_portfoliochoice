@@ -112,24 +112,24 @@ _SYSTEM_ALIASES = {
 }
 
 
-# Old (pre-pivot) system codes that are explicitly rejected. The 4-axis
-# nominal model with Roman-numeral systems (I/II/III/IV) was deleted in
-# the real-yields pivot; calling code that still passes these is a bug
-# that must be fixed at the call site rather than silently re-routed to
-# a same-numbered new-model system that has different state variables.
+# System codes from an earlier 4-state nominal version of the model
+# (Roman-numeral systems I/II/III/IV with a separate bill-rate state) that
+# are explicitly rejected. Calling code that still passes these is a bug
+# that must be fixed at the call site rather than silently re-routed to a
+# same-numbered current system that has different state variables.
 _RETIRED_SYSTEM_CODES = frozenset({
-    # Old Roman System I (4-axis nominal iid benchmark) is retired. The
-    # codes "iid" / "iid_returns" / "no_predictability" / "myopic" are
-    # NOT retired — they now alias the new real-yields "iid" spec, which
-    # is built on the System 1 backbone with Phi=0 and sample-cov returns.
+    # The old Roman System I (4-axis nominal iid benchmark). The codes
+    # "iid" / "iid_returns" / "no_predictability" / "myopic" are NOT
+    # retired — they alias the current "iid" spec, which is built on the
+    # System 1 backbone with Phi=0 and sample-cov returns.
     "i", "system_i",
     "ii", "system_ii", "rtb_y1", "rtb_y_1",
     "iii", "system_iii", "no_cy", "rtb_spr_y1", "rtb_spread_y1", "rate_side",
     "iv", "system_iv", "baseline", "full_var", "full_predictability",
-    # 3 (System III) was a 4-axis nominal sub-system — System 3 does not
-    # exist in the real-yields pivot.
+    # 3 (System III) was a 4-axis nominal sub-system; there is no System 3
+    # in the current model.
     "3", "system_3",
-    # 4 was an alias for System IV. The new "full" code is "full".
+    # 4 was an alias for System IV. The current full-system code is "full".
     "4", "system_4",
 })
 
@@ -145,11 +145,12 @@ def _normalize_system_code(system: str | int) -> str:
 
     if key in _RETIRED_SYSTEM_CODES:
         raise ValueError(
-            f"Predictability system {system!r} was retired in the real-yields "
-            "pivot. The new model has three systems: '1' (y_1 only), "
-            "'2' (spr + y_1), 'full' (cape + spr + y_1). Update the call site "
-            "explicitly — old and new same-numbered systems have different "
-            "state variables and are not compatible."
+            f"Predictability system {system!r} belongs to a retired 4-state "
+            "nominal version of the model. The current model has three "
+            "systems: '1' (y_1 only), '2' (spr + y_1), 'full' (cape + spr + "
+            "y_1). Update the call site explicitly — old and new "
+            "same-numbered systems have different state variables and are "
+            "not compatible."
         )
 
     code = _SYSTEM_ALIASES.get(key)
@@ -170,7 +171,8 @@ def _resolve_builder(builder_name: str) -> Callable[..., tuple[dict[str, Any], A
     """Late-bind a VAR builder from lifecycle.var.
 
     Resolved at call time rather than import time so this module imports
-    cleanly while lifecycle/var.py is mid-rewrite for the real-yields pivot.
+    cleanly even if a builder named in a spec is unavailable, and so the
+    error names the missing builder rather than failing at import.
     """
     var_module = importlib.import_module("lifecycle.var")
     try:

@@ -267,7 +267,6 @@ def _build_policy_interp_kernel(pcj_solver, model):
     axis_grids = pcj_solver.axis_grids
     bracket_shift = pcj_solver.state_bracket_shift
     bracket_L_inv = pcj_solver.state_bracket_L_inv
-    z_grid = pcj_solver.z_grid
     z_lo = pcj_solver.z_grid[0]
     dz = pcj_solver.dz
     n_z = pcj_solver.z_grid.shape[0]

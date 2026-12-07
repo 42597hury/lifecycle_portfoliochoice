@@ -20,19 +20,12 @@ join never fabricates a return between unrelated donor years.
 """
 from __future__ import annotations
 
-import sys
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_DATA_DIR = _REPO_ROOT / "data"
-if str(_DATA_DIR) not in sys.path:
-    sys.path.insert(0, str(_DATA_DIR))
-
-from build_var_dataset_ar1_10y import (  # noqa: E402
+from data.build_var_dataset_ar1_10y import (
     SAMPLE_END,
     SAMPLE_START,
     build_full_table,

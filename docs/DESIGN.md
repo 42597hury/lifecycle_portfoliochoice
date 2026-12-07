@@ -1,6 +1,6 @@
 # LIFECYCLE PORTFOLIO CHOICE MODEL -- FULL CONTEXT DOCUMENT
 
-## State-Return Separation Architecture with Stocks, Nominal Bonds, and Bills
+## State-Return Separation Architecture with Stocks, Long Real Bonds, and Bills
 
 ---
 
@@ -11,37 +11,37 @@ three assets (stocks, real bonds, real bills) and VAR(1) return dynamics. The mo
 the VAR state vector into **state variables** (discretized on the DP grid) and **returns**
 (integrated out using their conditional distribution given the state transition).
 
-The former monolithic notebook has now been split into focused Python modules plus a
-thin orchestration notebook. The current source-of-truth layout is:
+The implementation lives in the `lifecycle/` package:
 
 - `model.py` -- immutable economic model objects plus stateless utility, bequest, tax,
   and income helpers
 - `var.py` -- VAR estimation, state/return partitioning, and hardcoded fallback
   parameter builders
-- `discretization.py` -- Rouwenhorst discretization and transitory-shock quadrature
+- `discretization.py` -- income-process quadrature and state-grid construction
 - `mortality.py` -- calibration of age- and earnings-dependent
   survival probabilities
 - `precompute.py` -- `build_model()` factory and `Precompute` container for all
   discretized arrays consumed by the solver
 - `solver.py` -- JAX backward induction solver (EGM + 2D Newton, unconstrained)
-- `diagnostics.py` -- pre-solve calibration reports and targeted Newton failure analysis
-- `main.ipynb` -- orchestration notebook that imports the modules
-  above and runs the end-to-end workflow
+- `inf_horizon_solver.py` -- infinite-horizon benchmark on the same return system
+- `simulation.py` -- forward simulation of household panels from a solved policy
+- `policy_io.py` -- policy bundle save/load (`saved_runs/<name>/`)
+- `bootstrap/` -- block-bootstrap inference for the VAR
 
-Execution in the refactored codebase follows this sequence:
+A solve follows this sequence (see `runs/lifecycle_full.py` for the production script):
 
-1. Estimate or load annual VAR parameters in `var.py`.
+1. Build the VAR system for a term-premium intensity λ via
+   `configs._canonical.prepare_canonical_predictability_system(term_premium_theta=λ)`.
 2. Combine the baseline economic calibration and VAR configuration via
    `precompute.build_model()`.
-3. Instantiate `Precompute(model, disc_config=DiscretizationConfig(...))` to create
+3. Call `precompute.build_precompute(model, DiscretizationConfig(...))` to create
    grids, transitions, lookup tables, and survival probabilities.
-4. Optionally inspect the assembled model with
-   `diagnostics.diagnose_all_pre(model, pc)`.
-5. Solve the lifecycle problem with
+4. Solve the lifecycle problem with
    `solver.run_lifecycle_solver(model, pc, solver_config=SolverConfig())`.
+5. Simulate households with `simulation.simulate_lifecycle(...)` and save the bundle
+   with `policy_io.save_policy_bundle(...)`.
 
-Simulation, plotting, and ad hoc analysis are now downstream notebook tasks rather than
-core model-definition code.
+The figure and table scripts in `figures/` read saved bundles; they never re-solve.
 
 ---
 
@@ -591,7 +591,7 @@ class LifecyclePortfolioModel(NamedTuple):
 
     y_1_index_in_state: int | None  # Index of y_1 within state vector (= 2)
     spr_index_in_state: int | None  # Index of spr within state vector (= 1)
-    rtb_index_in_state: int | None  # None in real-yields pivot (no separate rtb axis)
+    rtb_index_in_state: int | None  # None in the current model (no separate rtb axis)
     y_1_scalar_fallback: float | None  # Required iff y_1_index_in_state is None
     spr_scalar_fallback: float | None  # Required iff spr_index_in_state is None
 ```
@@ -1179,7 +1179,7 @@ once per financial state `i_s`, then consumption follows in closed form.
 
 **Return construction.** For each financial state `i_s`, returns are built
 using the same two-layer Gauss-Hermite quadrature as the retirement solver.
-Under the real-yields pivot the bill is deterministic given the current state
+With the real bill as the risk-free asset, the bill return is deterministic given the current state
 (no rtb return dimension); the return block has n_ret=2 (xr, xb) only:
 
 ```

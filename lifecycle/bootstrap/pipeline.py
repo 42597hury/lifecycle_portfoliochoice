@@ -13,7 +13,6 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .donor_panel import DonorPanel
 
 N_BOND = 10
 FINAL_COLUMNS = ("cape", "spr", "y_1", "xr", "xb")
@@ -397,8 +396,6 @@ def run_iteration(
             Omega = fvar["Omega"]
             sd_v_xb = float(np.sqrt(Omega[XB_INDEX_IN_FINAL, XB_INDEX_IN_FINAL]))
             sd_v_xr = float(np.sqrt(Omega[3, 3]))
-            sd_v_y1 = float(np.sqrt(Omega[2, 2]))
-            sd_v_spr = float(np.sqrt(Omega[1, 1]))
             var_v_y10 = Omega[1, 1] + Omega[2, 2] + 2.0 * Omega[1, 2]
             sd_v_y10 = float(np.sqrt(var_v_y10)) if var_v_y10 > 0 else float("nan")
 

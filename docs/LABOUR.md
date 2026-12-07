@@ -160,7 +160,7 @@ Applied to `taxable_income = Y_gross - payroll_tax`:
 | 3.73 -- 9.32         | $201,793 -- $504,212         | 35%           | 2.8085                        |
 | 9.32+                | $504,212+                    | 37%           | --                            |
 
-Verified against real 2019 brackets to within 1-2% (see TODO.md item 7).
+Verified against the 2019 statutory brackets to within 1-2%.
 
 ### 2.3 Effective tax rate examples
 
@@ -731,7 +731,6 @@ Checked items, with a short note where relevant.
       could in principle correlate with financial returns through the VAR
       structure (`Sigma_rs`), giving human capital a stock- or bond-like
       character that affects optimal portfolios. Decision pushed to after
-      returns and state variables have been validated independently. See
-      [docs/archive/INCOME_RETURN_COV_HANDOFF.md](archive/INCOME_RETURN_COV_HANDOFF.md)
-      and [docs/archive/LBAR_HANDOFF.md](archive/LBAR_HANDOFF.md).
+      returns and state variables have been validated independently; not
+      pursued in the thesis.
 

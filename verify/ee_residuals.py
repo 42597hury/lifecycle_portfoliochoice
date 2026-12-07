@@ -5,11 +5,10 @@ the FOC at every solved cell using the same FOC kernels (retirement_foc_jac_ccv 
 working_foc_jac_ccv) the solver used. Reports per-age residual statistics and saves a
 JSON summary alongside the bundle at ``<bundle>/ee_residuals.json``.
 
-Real-yields pivot (2026-05-08): rebuilds the precompute against the new 3-axis
-real-yields model (state = (cape, spr, y_1)). The bundle's metadata determines
-which System (1 / 2 / Full) builder to use. Pre-pivot 4-axis bundles cannot
-be rehydrated on this code path; the helper raises a clear error pointing at
-the pivot handoff doc.
+The precompute is rebuilt against the 3-axis real-yields model
+(state = (cape, spr, y_1)). The bundle's metadata determines which System
+(1 / 2 / Full) builder to use. Bundles from an older model version cannot be
+rehydrated on this code path; the helper raises a clear error.
 
 Usage
 -----
@@ -26,8 +25,8 @@ Examples
 Output
 ------
     ./<bundle>/ee_residuals.json
-    Plus per-age summary printed to stdout. Pass / fail criteria are documented in
-    docs/handoff/HANDOFF_PORT_EE_DIAGNOSTIC.md.
+    Plus per-age summary printed to stdout. Pass / fail criteria are in
+    ``_verdict`` at the bottom of this file.
 
 Scope
 -----
@@ -54,7 +53,6 @@ sys.path.insert(0, ".")
 import numpy as np
 
 import jax
-import jax.lax as lax
 import jax.numpy as jnp
 from jax import jit, vmap
 
@@ -151,7 +149,7 @@ def _rebuild_model_and_pc(metadata: dict, bundle_path: Path, verbose: bool = Fal
         raise ValueError(
             "Bundle metadata has no 'run_config'. Cannot rebuild the precompute. "
             "This bundle was saved without configuration metadata (older format). "
-            "Re-solve with the current verify/benchmark_bundle.py."
+            "Re-solve with one of the run scripts in runs/."
         )
     base_config = run_config.get("base_config")
     if base_config is None:
@@ -288,7 +286,7 @@ def _build_retirement_residual_kernel(pcj, model, sc, delta, per_is_tensors,
       - ``residual_abs``: ``||(FOC_alpha_s, FOC_alpha_b)||`` (raw portfolio FOC norm)
       - ``residual_rel``: ``residual_abs / |V_dot at alpha=0|`` (Newton scale; what tol grades)
       - ``ee_cons``: ``1 - (beta * e_sum)^(-1/gamma) / c`` (consumption Euler residual,
-        the metric main's *_same.md grid reports use)
+        the metric verify/ee_simpath.py reports)
 
     Vmaps over (z_idx, i_s) cells and (per cell) over wealth indices.
     c_corners_at_z is gathered once per (z_idx, i_s) cell and shared across all
@@ -353,7 +351,7 @@ def _build_retirement_residual_kernel(pcj, model, sc, delta, per_is_tensors,
             residual = jnp.sqrt(fs * fs + fb * fb)
             rel_residual = residual / scale
 
-            # Consumption Euler residual (matches main's `log10|EE|` metric)
+            # Consumption Euler residual (the `log10|EE|` metric)
             beta_e = beta * e_sum
             ee_valid = jnp.logical_and(beta_e > 0.0, c > 0.0)
             c_implied = jnp.power(jnp.where(ee_valid, beta_e, 1.0), -1.0 / gamma)
@@ -539,13 +537,13 @@ def _build_working_residual_kernel(
 # =============================================================================
 
 # Floor for log10|EE| aggregation: c_implied ~= c gives -inf which would poison
-# means/medians. Matches main's np.log10(np.maximum(abs_ee, 1e-16)).
+# means/medians. Equivalent to np.log10(np.maximum(abs_ee, 1e-16)).
 LOG10_EE_FLOOR = -16.0
 
 
 def _per_age_stats_residual(residual_arr: np.ndarray, age: int) -> dict:
     """Stats for a portfolio-FOC residual array (linear scale; threshold gates
-    at 1e-5/1e-4/1e-2 follow the handoff's pass/fail thresholds)."""
+    at 1e-5/1e-4/1e-2 match the pass/fail thresholds in ``_verdict``)."""
     finite = residual_arr[np.isfinite(residual_arr)]
     n_cells = int(residual_arr.size)
     n_finite = int(finite.size)
@@ -573,8 +571,8 @@ def _per_age_stats_residual(residual_arr: np.ndarray, age: int) -> dict:
 
 
 def _per_age_stats_ee(ee_arr: np.ndarray, age: int) -> dict:
-    """Stats for the consumption-EE array. Reports on log10|EE| scale (matches
-    main's *_same.md / *_nextfiner.md gridpoint reports). Floors at LOG10_EE_FLOOR.
+    """Stats for the consumption-EE array. Reports on log10|EE| scale (same
+    scale as verify/ee_simpath.py). Floors at LOG10_EE_FLOOR.
     """
     finite_ee = ee_arr[np.isfinite(ee_arr)]
     n_cells = int(ee_arr.size)
@@ -644,9 +642,9 @@ def main():
         choices=("portfolio_abs", "portfolio_rel", "consumption_ee"),
         default="consumption_ee",
         help="Which metric drives stdout per-age trace and verdict. JSON always "
-             "carries stats for all three. consumption_ee is the metric main's "
-             "*_same.md / *_nextfiner.md gridpoint reports use (recommended for "
-             "comparison against historical Numba reports).",
+             "carries stats for all three. consumption_ee is the metric "
+             "verify/ee_simpath.py reports (recommended for comparison across "
+             "diagnostics).",
     )
     parser.add_argument(
         "--use-relative",
@@ -790,7 +788,7 @@ def main():
         "portfolio_abs":  "ABSOLUTE portfolio FOC residual = ||(FOC_a_s, FOC_a_b)||",
         "portfolio_rel":  "RELATIVE portfolio FOC residual = ||FOC|| / |V_dot at alpha=0|",
         "consumption_ee": "CONSUMPTION Euler residual = 1 - (beta * E[mu' R])^(-1/gamma) / c "
-                          "(reported on log10|EE| scale, matches main's *_same.md reports)",
+                          "(reported on log10|EE| scale, same as verify/ee_simpath.py)",
     }
     print(f"  (stdout metric: {metric_descr[metric]})", flush=True)
     print("  (JSON carries all three metrics)", flush=True)
@@ -952,8 +950,8 @@ def main():
 
 
 # Verdict logic (per metric)
-# - portfolio_abs / portfolio_rel: handoff's pass/fail thresholds (1e-2 / 1e-3 / 1e-5)
-# - consumption_ee: main's gate thresholds (mean <= -5 publication, mean <= -4 welfare)
+# - portfolio_abs / portfolio_rel: pass/fail thresholds (1e-2 / 1e-3 / 1e-5)
+# - consumption_ee: gate thresholds (mean <= -5 publication, mean <= -4 welfare)
 def _verdict(metric: str, summary: dict) -> str:
     if metric == "consumption_ee":
         ee = summary["consumption_ee"]
@@ -966,7 +964,7 @@ def _verdict(metric: str, summary: dict) -> str:
             return f"PASS_WELFARE     (mean {m:.2f} <= -4, max {mx:.2f} <= -2)"
         return f"FAIL              (mean {m:.2f}, max {mx:.2f})"
 
-    # Portfolio FOC verdict (handoff thresholds)
+    # Portfolio FOC verdict
     block = summary["portfolio_rel"] if metric == "portfolio_rel" else summary["portfolio_abs"]
     g_max = block["global_max"]
     per_age = block["per_age"]

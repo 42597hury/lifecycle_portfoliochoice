@@ -1,30 +1,34 @@
-"""verify/analyze_lifecycle_bundle.py -- Preliminary analysis of a single lifecycle bundle.
+"""verify/analyze_lifecycle_bundle.py -- Health report for a single saved lifecycle bundle.
 
-Implements the handoff at docs/handoff/HANDOFF_ANALYZE_LIFECYCLE_BUNDLE.md
-end-to-end:
+Loads a policy bundle from saved_runs/, rebuilds the model and precompute
+from its metadata, and writes a markdown report with these sections:
 
-  Task 4.1  Load & sanity-check
-  Task 4.2  Diagnostics review (Newton fails, wall time, NaN/Inf)
-  Task 4.3  Localise Newton-failure proxies in (z, state, wealth)
-  Task 4.4  Lifecycle policy shape at the probe point
-  Task 4.5  100K-agent forward simulation + fan charts
-  Task 4.6  Policy sensitivity to cape (mean vs p75)
-  Task 4.7  Policy sensitivity to wealth at age 35 and age 75
-  Task 4.8  Euler-equation residual test via verify/ee_simpath.py (subprocess)
-  Task 4.9  Edge-case spot checks (terminal age, retire boundary, lambda=0)
+  4.1  Load & sanity-check (shapes, NaN/Inf, wealth-grid hash)
+  4.2  Diagnostics review (Newton failures per age, wall time)
+  4.3  Localise Newton-failure proxies in (z, state, wealth)
+  4.4  Lifecycle policy shape at the probe point (median z, mean state,
+       SCF median wealth by age)
+  4.5  100K-agent forward simulation + fan charts
+  4.6  Policy sensitivity to cape (mean vs p75)
+  4.7  Policy sensitivity to wealth at age 35 and age 75
+  4.8  Euler-equation residual test via verify/ee_simpath.py (subprocess)
+  4.9  Edge-case spot checks (terminal age, retire boundary, lambda=0)
+
+plus an overall PASS / PASS-WITH-CAVEATS / FAIL verdict.
 
 Outputs
 -------
-  docs/scans/BUNDLE_REVIEW_<bundle_name>_<YYYY-MM-DD>.md   (markdown report)
-  docs/scans/figures/<bundle_name>/*.png                    (plots)
-  saved_runs/<bundle_name>/analysis_summary.json            (machine-readable)
+  <out-dir>/BUNDLE_REVIEW_<bundle_name>_<YYYY-MM-DD>.md   (markdown report)
+  <out-dir>/figures/<bundle_name>/*.png                    (plots)
+  saved_runs/<bundle_name>/analysis_summary.json           (machine-readable)
+
+<out-dir> defaults to reports/ (git-ignored).
 
 Modes
 -----
   --preflight   File integrity + metadata rehydration only (no JIT, ~10s).
-                Run this the moment a download finishes to confirm the
-                bundle is loadable before the full ~2h analysis.
-  --dry-run     Preflight + policy load + Tasks 4.1-4.4 + 4.7 + 4.9
+                Confirms the bundle is loadable before the full ~2h analysis.
+  --dry-run     Preflight + policy load + sections 4.1-4.4, 4.7 and 4.9
                 (no sim, no EE). ~3 min.
   default       Everything (~2h with sim and EE).
   --skip-sim    Skip the 100K simulation and the cape sensitivity check
@@ -34,15 +38,15 @@ Modes
 
 Bundle integrity
 ----------------
-If saved_runs/<bundle>/policy_arrays.npz is missing but a partial-S3-transfer
-file like `policy_arrays.npz.<hash>` exists, the script offers to rename it.
-Pass --auto-rename to skip the prompt.
+If saved_runs/<bundle>/policy_arrays.npz is missing but a partially
+transferred file like `policy_arrays.npz.<hash>` exists, the script offers to
+rename it. Pass --auto-rename to skip the prompt.
 
 Usage
 -----
     python verify/analyze_lifecycle_bundle.py <bundle> [--preflight] [--dry-run] \\
         [--skip-sim] [--skip-ee] [--auto-rename] [--n-simulations 100000] \\
-        [--out-dir docs/scans]
+        [--out-dir reports]
 """
 from __future__ import annotations
 
@@ -89,10 +93,10 @@ def _check_and_repair_policy_arrays(
 ) -> tuple[bool, str]:
     """Ensure policy_arrays.npz exists at the canonical path.
 
-    Some bundles arrive with a multipart-transfer suffix
-    (`policy_arrays.npz.<hex>`) because `aws s3 sync` writes chunked uploads
-    with a randomized temp name and only renames on success. If we see exactly
-    one such candidate and the canonical name is absent, offer to rename it.
+    Bundles copied from a remote machine can arrive with a multipart-transfer
+    suffix (`policy_arrays.npz.<hex>`): sync tools write chunked uploads under
+    a randomized temp name and only rename on success. If we see exactly one
+    such candidate and the canonical name is absent, offer to rename it.
     """
     canonical = bundle / "policy_arrays.npz"
     if canonical.exists():
@@ -111,8 +115,8 @@ def _check_and_repair_policy_arrays(
     src = candidates[0]
     if not auto_rename:
         return False, (
-            f"present-as-{src.name}: looks like an in-progress / unmoved S3 "
-            f"transfer. Rerun with --auto-rename, or manually:\n"
+            f"present-as-{src.name}: looks like an in-progress / unmoved "
+            f"file transfer. Rerun with --auto-rename, or manually:\n"
             f"  mv {src} {canonical}"
         )
     src.replace(canonical)
@@ -281,7 +285,7 @@ def _scf_median_wealth_by_age(ages: np.ndarray, wealth_grid: np.ndarray) -> np.n
 
 
 # =============================================================================
-# Task 4.1: sanity check
+# Section 4.1: sanity check
 # =============================================================================
 
 def task_load_and_sanity(C, S, B, diag, meta, bundle: Path) -> dict:
@@ -335,7 +339,7 @@ def task_load_and_sanity(C, S, B, diag, meta, bundle: Path) -> dict:
 
 
 # =============================================================================
-# Task 4.2: diagnostics review + plot
+# Section 4.2: diagnostics review + plot
 # =============================================================================
 
 def task_diagnostics_review(C, diag, meta, bundle_name: str, fig_dir: Path) -> dict:
@@ -344,7 +348,6 @@ def task_diagnostics_review(C, diag, meta, bundle_name: str, fig_dir: Path) -> d
 
     wall = _diag_scalar(diag, meta_diag, "wall_time_sec")
     total_fails = _diag_scalar(diag, meta_diag, "total_newton_failures")
-    worst_foc = _diag_scalar(diag, meta_diag, "worst_foc_resid")
     # Histograms may be dicts (pre-aggregated stats) or arrays — fetch the raw
     # value, not the ndarray-wrapped form, so the dict branch below works.
     n_iter_hist = (diag.get("newton_iter_histogram") if diag is not None else None)
@@ -358,7 +361,6 @@ def task_diagnostics_review(C, diag, meta, bundle_name: str, fig_dir: Path) -> d
     out["wall_time_sec"] = None if wall is None else float(wall)
     out["wall_time_hours"] = None if wall is None else float(wall) / 3600.0
     out["total_newton_failures"] = None if total_fails is None else int(total_fails)
-    out["worst_foc_resid"] = None if worst_foc is None else float(worst_foc)
 
     # Failure rate over total cells of the SOLVED-age policy slab.
     cells_per_age = int(np.prod(C.shape[1:]))
@@ -371,7 +373,7 @@ def task_diagnostics_review(C, diag, meta, bundle_name: str, fig_dir: Path) -> d
 
     # Per-age failures (if present): identify spikes.
     if age_fail is not None and age_fail.size == n_age:
-        # Threshold = 0.1% of cells per age (handoff §4.2).
+        # Spike threshold = 0.1% of cells per age.
         thresh = 0.001 * cells_per_age
         spike_age_idx = np.where(np.asarray(age_fail) > thresh)[0].tolist()
         out["age_newton_fail"] = [int(x) for x in np.asarray(age_fail).tolist()]
@@ -420,7 +422,7 @@ def task_diagnostics_review(C, diag, meta, bundle_name: str, fig_dir: Path) -> d
 
 
 # =============================================================================
-# Task 4.3: Localise Newton failures (extreme-alpha proxy)
+# Section 4.3: Localise Newton failures (extreme-alpha proxy)
 # =============================================================================
 
 def task_localise_failures(C, S, B, diag, meta, wealth_grid, fig_dir: Path) -> dict:
@@ -431,7 +433,6 @@ def task_localise_failures(C, S, B, diag, meta, wealth_grid, fig_dir: Path) -> d
     if age_fail is None:
         out["skipped"] = "no age_newton_fail array"
         return out
-    n_age = C.shape[0]
     thresh = 0.001 * cells_per_age
     spike_t = [int(t) for t in np.where(np.asarray(age_fail) > thresh)[0]]
     out["spike_ages"] = [t + 22 for t in spike_t]
@@ -440,7 +441,7 @@ def task_localise_failures(C, S, B, diag, meta, wealth_grid, fig_dir: Path) -> d
         out["note"] = "no per-age failure spikes above 0.1% threshold"
         return out
 
-    # Handoff §4.3 thresholds: extreme leverage on (alpha_s, alpha_b) and
+    # Failure proxies: extreme leverage on (alpha_s, alpha_b) and
     # extreme consumption-RATE (c/W) corners. The c/W ratio is what flags
     # corner solutions — comparing c against absolute thresholds would
     # mis-fire on small-wealth cells where c naturally tracks W.
@@ -469,7 +470,7 @@ def task_localise_failures(C, S, B, diag, meta, wealth_grid, fig_dir: Path) -> d
 
 
 # =============================================================================
-# Task 4.4: Lifecycle policy shape at probe point
+# Section 4.4: Lifecycle policy shape at probe point
 # =============================================================================
 
 def task_policy_shape_at_probe(C, S, B, pc, wealth_grid, ages_arr,
@@ -485,7 +486,6 @@ def task_policy_shape_at_probe(C, S, B, pc, wealth_grid, ages_arr,
     cT = np.array([C[t, iz, js, iw_per_age[t]] for t in range(C.shape[0])])
     sT = np.array([S[t, iz, js, iw_per_age[t]] for t in range(S.shape[0])])
     bT = np.array([B[t, iz, js, iw_per_age[t]] for t in range(B.shape[0])])
-    wT = np.array([wealth_grid[iw_per_age[t]] for t in range(C.shape[0])])
 
     out["probe_iz"] = iz
     out["probe_js"] = js
@@ -534,7 +534,7 @@ def task_policy_shape_at_probe(C, S, B, pc, wealth_grid, ages_arr,
 
 
 # =============================================================================
-# Task 4.5: 100K-agent simulation + fan charts
+# Section 4.5: 100K-agent simulation + fan charts
 # =============================================================================
 
 def task_simulate_and_fan(C, S, B, pc, model, n_simulations: int,
@@ -659,7 +659,7 @@ def task_simulate_and_fan(C, S, B, pc, model, n_simulations: int,
 
 
 # =============================================================================
-# Task 4.6: Policy sensitivity to cape
+# Section 4.6: Policy sensitivity to cape
 # =============================================================================
 
 def task_cape_sensitivity(C, S, B, pc, wealth_grid, ages_arr,
@@ -763,7 +763,7 @@ def task_cape_sensitivity(C, S, B, pc, wealth_grid, ages_arr,
 
 
 # =============================================================================
-# Task 4.7: Policy sensitivity to wealth at age 35 and 75
+# Section 4.7: Policy sensitivity to wealth at age 35 and 75
 # =============================================================================
 
 def task_wealth_sensitivity(C, S, B, pc, wealth_grid, ages_arr,
@@ -845,7 +845,7 @@ def task_wealth_sensitivity(C, S, B, pc, wealth_grid, ages_arr,
 
 
 # =============================================================================
-# Task 4.8: EE sim-path via subprocess
+# Section 4.8: EE sim-path via subprocess
 # =============================================================================
 
 def task_ee_simpath(bundle: Path, n_simulations: int = 5000,
@@ -884,7 +884,7 @@ def task_ee_simpath(bundle: Path, n_simulations: int = 5000,
 
 
 # =============================================================================
-# Task 4.9: Edge-case spot checks
+# Section 4.9: Edge-case spot checks
 # =============================================================================
 
 def task_edge_cases(C, S, B, pc, model, wealth_grid, ages_arr) -> dict:
@@ -1025,7 +1025,6 @@ def _format_markdown_report(results: dict, bundle_name: str,
     fr = diag.get("newton_fail_rate")
     rate_str = f"{fr*100:.4f}%" if fr is not None else "?"
     lines.append(f"- Total Newton failures: {diag.get('total_newton_failures', '?')} ({rate_str} of cells)")
-    lines.append(f"- Worst FOC residual: {diag.get('worst_foc_resid', '?')}")
     lines.append(f"- Newton iter p50/p99/max: "
                  f"{diag.get('newton_iter_p50', '?')}/"
                  f"{diag.get('newton_iter_p99', '?')}/"
@@ -1192,7 +1191,7 @@ def main():
     parser.add_argument("--ee-n-simulations", type=int, default=5000)
     parser.add_argument("--ee-eval-mode", default="next_finer",
                         choices=("same", "next_finer", "double"))
-    parser.add_argument("--out-dir", default="docs/scans",
+    parser.add_argument("--out-dir", default="reports",
                         help="Where to put BUNDLE_REVIEW_*.md and figures/<name>/.")
     parser.add_argument("--no-summary-json", action="store_true",
                         help="Skip writing saved_runs/<bundle>/analysis_summary.json.")
@@ -1239,7 +1238,7 @@ def main():
     fig_dir.mkdir(parents=True, exist_ok=True)
     report_path = out_root / f"BUNDLE_REVIEW_{bundle_name}_{today}.md"
 
-    print(f"[analyze] Loading policy bundle...", flush=True)
+    print("[analyze] Loading policy bundle...", flush=True)
     from lifecycle.policy_io import load_policy_bundle
     C, S, B, diag, _meta = load_policy_bundle(bundle)
     print(f"  policy loaded: C={C.shape}, S={S.shape}, B={B.shape}", flush=True)
@@ -1254,29 +1253,29 @@ def main():
         "reviewed_date": today,
     }
 
-    # Task 4.1
+    # Section 4.1
     print("[task 4.1] Load & sanity-check...", flush=True)
     results["4.1_load_and_sanity"] = task_load_and_sanity(C, S, B, diag, metadata, bundle)
 
-    # Task 4.2
+    # Section 4.2
     print("[task 4.2] Diagnostics review...", flush=True)
     results["4.2_diagnostics_review"] = task_diagnostics_review(
         C, diag, metadata, bundle_name, fig_dir
     )
 
-    # Task 4.3
+    # Section 4.3
     print("[task 4.3] Localise Newton failures (extreme-cell proxy)...", flush=True)
     results["4.3_localise_failures"] = task_localise_failures(
         C, S, B, diag, metadata, wealth_grid, fig_dir
     )
 
-    # Task 4.4
+    # Section 4.4
     print("[task 4.4] Policy shape at probe point...", flush=True)
     results["4.4_policy_shape_at_probe"] = task_policy_shape_at_probe(
         C, S, B, pc, wealth_grid, ages_arr, bundle_name, fig_dir
     )
 
-    # Task 4.5
+    # Section 4.5
     if args.dry_run or args.skip_sim:
         results["4.5_simulate_and_fan"] = {"task": "4.5_simulate_and_fan",
                                             "skipped": "--dry-run or --skip-sim"}
@@ -1289,7 +1288,7 @@ def main():
             C, S, B, pc, model, args.n_simulations, spec, bundle_name, fig_dir
         )
 
-    # Task 4.6
+    # Section 4.6
     if args.dry_run or args.skip_sim:
         results["4.6_cape_sensitivity"] = {"task": "4.6_cape_sensitivity",
                                             "skipped": "--dry-run or --skip-sim"}
@@ -1299,25 +1298,25 @@ def main():
             C, S, B, pc, wealth_grid, ages_arr, bundle_name, fig_dir
         )
 
-    # Task 4.7
+    # Section 4.7
     print("[task 4.7] Wealth sensitivity at age 35 / 75...", flush=True)
     results["4.7_wealth_sensitivity"] = task_wealth_sensitivity(
         C, S, B, pc, wealth_grid, ages_arr, bundle_name, fig_dir
     )
 
-    # Task 4.8
+    # Section 4.8
     if args.dry_run or args.skip_ee:
         results["4.8_ee_simpath"] = {"task": "4.8_ee_simpath",
                                       "skipped": "--dry-run or --skip-ee"}
     else:
-        print(f"[task 4.8] EE sim-path via verify/ee_simpath.py "
-              f"(~5 min on GPU)...", flush=True)
+        print("[task 4.8] EE sim-path via verify/ee_simpath.py "
+              "(~5 min on GPU)...", flush=True)
         results["4.8_ee_simpath"] = task_ee_simpath(
             bundle, n_simulations=args.ee_n_simulations,
             eval_mode=args.ee_eval_mode,
         )
 
-    # Task 4.9
+    # Section 4.9
     print("[task 4.9] Edge-case spot checks...", flush=True)
     results["4.9_edge_cases"] = task_edge_cases(C, S, B, pc, model, wealth_grid, ages_arr)
 

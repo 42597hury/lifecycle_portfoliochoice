@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [thesis, main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      LIFECYCLE_DISABLE_VIRTUAL_CPUS: "1"   # 2-core runner: one XLA device is faster than a pool
+      LIFECYCLE_JAX_CACHE_DIR: ""
+      JAX_PLATFORMS: cpu
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest ruff
+
+      - name: Lint (pyflakes rules)
+        run: ruff check .
+
+      - name: Import the package
+        run: python -c "import lifecycle, configs._canonical; print('ok')"
+
+      # The full suite solves small life-cycle problems and takes 15-30 min on a
+      # laptop; CI runs the fast, solve-free tests (see REPRODUCING.md to run all).
+      - name: Fast tests
+        run: >
+          pytest
+          tests/test_wealth_grid.py
+          tests/test_income_normalization.py
+          tests/test_var_estimator_equivalence.py
+          tests/test_bootstrap_identity.py
+          tests/test_sigma_rr_sourcing.py
+          tests/test_egm_foc_normalization.py
+          tests/test_precompute_real_pivot.py
+          tests/test_simulator_real_yields_returns.py
+          tests/test_bakhvalov_density_age.py

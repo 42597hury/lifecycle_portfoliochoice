@@ -1,4 +1,4 @@
-"""Phase 4 of the real-yields pivot: simulator return formulas.
+"""Simulator return formulas on the 3-axis state (real bill as risk-free leg).
 
 Pins the simulator-side mirror of the solver bill-leg invariant: when the
 portfolio is 100% in bills (alpha_s = alpha_b = 0 everywhere), the realised
@@ -41,15 +41,14 @@ def _real_dataset_ready(path: Path) -> bool:
 pytestmark = pytest.mark.skipif(
     not _real_dataset_ready(CSV_PATH),
     reason=(
-        "real-yields VAR dataset (cape/spr/y_1/xr/xb) not yet committed at "
+        "requires data/var_dataset.csv with columns cape/spr/y_1/xr/xb at "
         f"{CSV_PATH}"
     ),
 )
 
 
 # mu_eta2 / mu_eps2 are derived inside `build_model` from the zero-mean
-# constraint E[eta] = E[eps] = 0 (Fix A in
-# docs/scans/INCOME_PIPELINE_REVIEW_2026-05-09.md), so we don't pass them.
+# constraint E[eta] = E[eps] = 0, so we don't pass them.
 _BASE_CONFIG = {
     "beta": 0.96, "gamma": 5.0, "b_bar": 10,
     "start_age": 22, "retire_age": 67, "terminal_age": 99,

@@ -1,11 +1,10 @@
 """verify/ee_simpath.py -- Sim-path consumption-Euler diagnostic for saved bundles.
 
-Ports scripts/diagnostics/_diag_euler_errors.py from the Numba `main` branch to
-the JAX branch with the right economics:
+Model conventions the diagnostic must respect:
   - 3-axis real-yields state vector (cape, spr, y_1) for the Full System;
     System 1 (y_1,) and System 2 (spr, y_1) are projections of this template.
   - Bill is real-risk-free: log_R_bill at t+1 is the current state's y_1
-    component (deterministic; no return-draw, no rtb-as-state axis).
+    component (deterministic; no return draw enters the bill leg).
   - CCV log-portfolio returns (matches solver._ccv_log_return_and_grad).
   - Unbounded leverage (no alpha_s/alpha_b clipping anywhere).
 
@@ -72,7 +71,7 @@ from verify._diag_helpers import build_bundle_var_config
 
 
 # Floor for log10|EE| aggregation: c_implied ~= c gives -inf which would
-# poison means/medians. Matches main's np.log10(np.maximum(abs_ee, 1e-16)).
+# poison means/medians. Equivalent to np.log10(np.maximum(abs_ee, 1e-16)).
 LOG10_EE_FLOOR = -16.0
 
 
@@ -122,7 +121,7 @@ def _rehydrate_solver_config(d: dict | None) -> SolverConfig:
 
 
 # =============================================================================
-# Eval-rule construction (mirrors main's _build_eval_disc, axis-agnostic)
+# Eval-rule construction (axis-agnostic)
 # =============================================================================
 
 def _coerce_K_per_axis(value: Any, n_axes: int) -> tuple[int, ...]:
@@ -152,10 +151,8 @@ def _build_eval_disc(base: DiscretizationConfig, model, mode: str) -> Discretiza
 
     Bumps quadrature K's per `mode`; preserves grid sizes (state_grid_sizes,
     n_z, n_wealth, n_savings) and grid bounds. Lobatto-Z axes are propagated
-    pass-through (Z unchanged); the K-vs-Z compatibility logic from main's
-    _adjust_lobatto_axis is omitted for now since the JAX-branch's Lobatto
-    implementation accepts any K >= 3 for a given Z (the (3,5,7) restriction
-    in main was a Numba-side closed-form ceiling).
+    pass-through (Z unchanged); no K-vs-Z compatibility adjustment is needed
+    since the Lobatto implementation accepts any K >= 3 for a given Z.
     """
     n_state = int(model.n_state)
     n_ret = int(model.n_ret)
@@ -413,7 +410,7 @@ def _build_working_ee_kernel(pcj_solver, pcj_eval, model, sc, delta,
 # =============================================================================
 
 def _annuity_factors_per_household(model, state_coords_age: np.ndarray) -> np.ndarray:
-    """Mirror of main's _annuity_factors_per_household. state_coords_age has
+    """Per-household annuity factors. state_coords_age has
     shape (K, n_state). Falls back to model's scalar for ablation systems
     where y_1 / spr aren't grid axes."""
     n = state_coords_age.shape[0]
@@ -438,7 +435,7 @@ def _annuity_factors_per_household(model, state_coords_age: np.ndarray) -> np.nd
 
 def _age_sample_indices(alive_mask: np.ndarray, max_households: int,
                         rng: np.random.Generator) -> np.ndarray:
-    """Mirror of main's _age_sample_indices. Subsample only alive slots."""
+    """Subsample only alive slots at one age."""
     idx = np.flatnonzero(alive_mask)
     if max_households is None or idx.size <= max_households:
         return idx.astype(np.int64, copy=False)
@@ -497,8 +494,8 @@ def _summarize_age(age: int, phase: str, ee: np.ndarray, valid: np.ndarray,
 # Phase-level aggregation + gates
 # =============================================================================
 
-# Gate thresholds: mean / max log10|EE|. Per docs/agents/EE_DIAGNOSTIC_WORKFLOW.md
-# §2: publication-grade is mean ≤ -5 to -6, max ≤ -3 to -4. Welfare-grade is laxer.
+# Gate thresholds: mean / max log10|EE|. Publication-grade is mean ≤ -5 to -6,
+# max ≤ -3 to -4. Welfare-grade is laxer.
 GATES = {
     "publication": {"mean_gate": -5.0, "max_gate": -3.0},
     "welfare":     {"mean_gate": -4.0, "max_gate": -2.0},
@@ -723,7 +720,7 @@ def main():
     if run_config is None:
         raise ValueError(
             "Bundle has no run_config; cannot rebuild precompute. "
-            "Re-solve with verify/benchmark_bundle.py."
+            "Re-solve with one of the run scripts in runs/."
         )
     base_config = run_config["base_config"]
     disc_solver = _rehydrate_disc_config(run_config["discretization_config"])
@@ -790,8 +787,8 @@ def main():
             flush=True,
         )
         print(
-            f"  Backfilling those slabs with the first-solved-age policy so the simulator "
-            f"can produce a finite trajectory. EE eval skips unsolved ages anyway.",
+            "  Backfilling those slabs with the first-solved-age policy so the simulator "
+            "can produce a finite trajectory. EE eval skips unsolved ages anyway.",
             flush=True,
         )
         # Don't mutate caller's arrays.

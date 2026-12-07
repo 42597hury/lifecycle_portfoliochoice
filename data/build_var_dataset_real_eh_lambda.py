@@ -253,7 +253,7 @@ def main() -> None:
         print(f"  Sharpe[xb] = {out['xb'].mean()/out['xb'].std(ddof=1):+.4f}")
         print(f"  max|eig(Phi_state)| = {max_eig:.4f}")
         if lam == 0.0:
-            print(f"  [lambda=0 EH checks]")
+            print("  [lambda=0 EH checks]")
             print(f"    z_bar[xb]     = {z_bar_L[xb_row]*100:+.2e}%  (target: 0)")
             print(f"    ||Phi[xb,:]|| = {np.linalg.norm(Phi_L[xb_row,:]):.2e}  (target: 0)")
         print()

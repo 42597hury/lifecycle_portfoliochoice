@@ -80,7 +80,7 @@ def run_bootstrap(
     log(f"Production AR(1): phi={donor.production_ar1['phi']:.4f}, mu={donor.production_ar1['mu'] * 100:.4f}%")
     donor_arrays = donor.as_arrays()
 
-    log(f"\nComputing production point estimates (identity resample, conditional AR(1))")
+    log("\nComputing production point estimates (identity resample, conditional AR(1))")
     id_idx = identity_indices(donor.T)[0]
     point_result = run_iteration(
         donor_arrays=donor_arrays,
@@ -145,7 +145,7 @@ def run_bootstrap(
     log(f"\nWrote draws:  {draws_path}")
     log(f"Wrote point:  {point_path}")
 
-    log(f"\nComputing summaries")
+    log("\nComputing summaries")
     paired_pairs = [(1.0, 0.0), (1.0, 0.5), (0.5, 0.0)]
     summary_paths = write_summaries(
         draws_path=draws_path,

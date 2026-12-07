@@ -3,8 +3,7 @@
 This document specifies the data construction and the VAR estimator that
 deliver the financial inputs to the lifecycle portfolio-choice solver.
 It is the authoritative methodology reference. Earlier nominal-, AAA-,
-CP-, and `rtb`-based experiments live in `docs/archive/` and
-`docs/scans/` and are not used by the active pipeline.
+CP-, and `rtb`-based experiments are not part of the final pipeline.
 
 The active dataset is built by [data/build_var_dataset_real_eh_lambda.py](../data/build_var_dataset_real_eh_lambda.py)
 on top of [data/build_var_dataset_ar1_10y.py](../data/build_var_dataset_ar1_10y.py).

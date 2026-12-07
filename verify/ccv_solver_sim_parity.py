@@ -1,8 +1,7 @@
 """Verify solver and simulator agree on R_p at every realisation.
 
-Background: HANDOFF_SIMULATOR_CCV_FIX. The simulator previously hardwired the
-wealth law to arithmetic returns while the solver used CCV log-wealth dynamics.
-This test pins the parity invariant: at any (alpha_s, alpha_b, log_R_bill,
+The solver uses CCV log-wealth dynamics; the simulator must apply the same
+wealth law rather than arithmetic returns. This test pins the parity invariant: at any (alpha_s, alpha_b, log_R_bill,
 log_x_s, log_x_b, sigma2_xr, sigma2_xb, sigma_xrxb), the simulator's R_p and
 solver._ccv_log_return_and_grad must agree to machine precision.
 """

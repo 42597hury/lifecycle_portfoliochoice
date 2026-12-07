@@ -1,9 +1,9 @@
-"""Phase 1 of the real-yields pivot: predictability_ablation rewrite.
+"""Tests for lifecycle.predictability_ablation (restricted VAR systems).
 
 Covers:
   * All 3 systems (1, 2, full) load and produce a valid disc config
   * state_grid_sizes length matches len(state_names) for each system
-  * Old Roman-numeral codes (I, II, III, IV) explicitly raise
+  * Retired system codes (Roman numerals from an older model version) raise
   * Disc-config projection respects the 3-axis template ordering
 """
 from __future__ import annotations
@@ -89,7 +89,7 @@ def test_spec_aliases_resolve_to_canonical_codes():
 
 
 # -----------------------------------------------------------------------------
-# Old-code rejection (handoff hard rule: System I/II/III/IV no longer exist)
+# Retired-code rejection (the current systems are "1", "2" and "full")
 # -----------------------------------------------------------------------------
 
 @pytest.mark.parametrize("retired", ["I", "II", "III", "IV", "iv", "system_iv", "3"])
@@ -136,7 +136,7 @@ def test_project_rejects_unknown_state_name():
     template = _template_disc()
     with pytest.raises(ValueError, match="missing template axes"):
         project_predictability_disc_config(
-            template, target_state_names=("rtb",)  # rtb is gone in the real-yields model
+            template, target_state_names=("rtb",)  # not a state variable in this model
         )
 
 
@@ -161,8 +161,8 @@ except Exception:
 _var_skip = pytest.mark.skipif(
     not _VAR_AVAILABLE or not _real_dataset_ready(CSV_PATH),
     reason=(
-        "real-yields VAR builder or its real-yield CSV "
-        f"(needs columns {REQUIRED_REAL_COLUMNS}) not yet committed"
+        "requires the real-yields VAR builders and data/var_dataset.csv "
+        f"(needs columns {REQUIRED_REAL_COLUMNS})"
     ),
 )
 

@@ -1,6 +1,6 @@
 """
-figures/tables/lc_vs_ih.py — Section 5.3 table: lifecycle allocation
-relative to the infinite-horizon benchmark.
+figures/tables/lc_vs_ih.py — Thesis table: lifecycle allocation relative to
+the infinite-horizon benchmark (tab_lc_vs_ih).
 
 Three sub-tables (one per lambda in {0, 0.5, 1}). Each lists alpha_IH (the
 IH portfolio share at the unconditional mean financial state) plus the
@@ -8,7 +8,7 @@ lifecycle deviation at ages 25, 45, 65, 80. Rows: stocks, bonds, bills.
 
 Aggregation:
   - Mean financial state: 8-corner average over the 2^3 grid corners around
-    the joint mean (same convention as 5.1.1 and 5.1.3). On the 12^3 Cholesky
+    the joint mean (same convention as Figures 3 and 4). On the 12^3 Cholesky
     grid no single grid point sits at the joint mean.
   - IH: alpha_IH = 8-corner average of S/B at median wealth (verified
     wealth-invariant; std across wealth axis printed for sanity).
@@ -285,8 +285,7 @@ def render_table(per_lambda: dict) -> str:
     panels_tex = "\n\\midrule\n".join(panels)
 
     n_ages   = len(REF_AGES)
-    n_cols   = 2 + n_ages                                  # Asset + alpha_IH + N age deltas
-    colspec  = "l r" + " r" * n_ages
+    colspec  = "l r" + " r" * n_ages                       # Asset + alpha_IH + N age deltas
     age_hdr  = " & ".join([rf"$\Delta$ age {a}" for a in REF_AGES])
     cmid_lo  = 3
     cmid_hi  = 2 + n_ages

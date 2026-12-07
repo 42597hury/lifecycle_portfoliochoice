@@ -1,6 +1,6 @@
-"""Phase 3 canonical-small: 78-age lifecycle on (3,3,3) state grid + small wealth/savings/z.
+"""Canonical-small check: 78-age lifecycle on a (3,3,3) state grid + small wealth/savings/z.
 
-Post real-yields pivot (2026-05-08): 3-axis state vector (cape, spr, y_1).
+3-axis financial state vector (cape, spr, y_1).
 """
 import time
 import numpy as np

@@ -15,7 +15,7 @@ if str(REPO) not in sys.path:
 
 from lifecycle.wealth_grid import wealth_grid_hash  # noqa: E402
 
-from scripts.analysis import optimal_wealth_grid as owg  # noqa: E402
+from analysis import optimal_wealth_grid as owg  # noqa: E402
 
 
 def _stub_simulation(

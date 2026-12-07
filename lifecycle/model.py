@@ -10,7 +10,7 @@ Contains:
   - Bequest utility functions (Catherine 2025)
   - Tax and income helper functions
 
-Dependencies: numpy, scipy (no project imports)
+Dependencies: numpy (no project imports)
 """
 
 import numpy as np
@@ -42,12 +42,12 @@ class LifecyclePortfolioModel(NamedTuple):
     pz: float
     mu_eta1: float
     sigma_eta1: float
-    mu_eta2: float   # DERIVED (not free): pinned by E[eta]=0, so mu_eta2 = -(pz/(1-pz))*mu_eta1. AUTHORITATIVE: derived once inside `lifecycle.precompute.build_model` from (pz, mu_eta1) and consumed directly by every downstream site (eta quadrature, simulator, mortality calibration, diagnostics). See docs/scans/INCOME_PIPELINE_REVIEW_2026-05-09.md (Fix A).
+    mu_eta2: float   # DERIVED (not free): pinned by E[eta]=0, so mu_eta2 = -(pz/(1-pz))*mu_eta1. Derived in `lifecycle.precompute.build_model` from (pz, mu_eta1); downstream sites (eta quadrature, simulator, mortality calibration) read this field.
     sigma_eta2: float
     pe: float
     mu_eps1: float
     sigma_eps1: float
-    mu_eps2: float   # DERIVED (not free): pinned by E[eps]=0, so mu_eps2 = -(pe/(1-pe))*mu_eps1. AUTHORITATIVE: derived once inside `lifecycle.precompute.build_model` from (pe, mu_eps1) and consumed directly by every downstream site (eps quadrature, simulator, diagnostics). See docs/scans/INCOME_PIPELINE_REVIEW_2026-05-09.md (Fix A).
+    mu_eps2: float   # DERIVED (not free): pinned by E[eps]=0, so mu_eps2 = -(pe/(1-pe))*mu_eps1. Derived in `lifecycle.precompute.build_model` from (pe, mu_eps1); downstream sites (eps quadrature, simulator) read this field.
     sigma_eps2: float
 
     # Partitioned VAR structure
@@ -70,9 +70,9 @@ class LifecyclePortfolioModel(NamedTuple):
     M: np.ndarray
     Sigma_r_cond: np.ndarray
 
-    y_1_index_in_state: int | None      # Index of y_1 in state vector. In the real-yields pivot y_1 is the real bill yield and IS the bill anchor (R_bill_{t+1} = y_1_t); must not be None for a solvable model. None is permitted only for legacy var_configs that supply y_1 as a scalar fallback.
+    y_1_index_in_state: int | None      # Index of y_1 (real bill yield) in the state vector. y_1 is the bill anchor (log R_bill_{t+1} = y_1_t), so this must not be None for a solvable model. None is permitted only for var_configs that supply y_1 as a scalar fallback.
     spr_index_in_state: int | None      # Index of spr in state vector if present on the grid; None if spread is supplied as a scalar fallback
-    rtb_index_in_state: int | None      # Index of rtb in state vector under the legacy nominal rtb-as-state model. None in the real-yields pivot, where the bill anchor is y_1 (real bill yield) and there is no separate rtb axis.
+    rtb_index_in_state: int | None      # Index of a separate bill-rate state variable, if one exists. None in the current model, where the bill is risk-free given the state and anchored on y_1; retained so older var_configs that carried a bill-rate axis still load.
     y_1_scalar_fallback: float | None   # Required iff y_1_index_in_state is None; sample mean of y_1 used by the bequest annuity factor
     spr_scalar_fallback: float | None   # Required iff spr_index_in_state is None; sample mean of spread used by the bequest annuity factor
 
@@ -186,10 +186,10 @@ class SolverConfig(NamedTuple):
     # When True: after each age solves, replace EC_NEWTON_FAIL cells' stored α
     # with the nearest-converged-below neighbor's α at the same (z, state)
     # slice. This breaks the cascade where failed cells propagate their
-    # cold-init scalar to the next age's Variant B warm-start. Cells in the
+    # cold-init scalar to the next age's per-savings warm start. Cells in the
     # genuine failure region (high-W tail) still fail Newton, but record
     # in-distribution policies for downstream interpolation. When False:
-    # failed cells keep their cold-init α, and Variant B propagates that
+    # failed cells keep their cold-init α, and the warm start propagates that
     # scalar forward (cascades).
     failure_seed_from_neighbor: bool = True
 
@@ -228,8 +228,8 @@ class SolverConfig(NamedTuple):
     #                     wealth_grid, frac_z, x_next_scalar
     #   OUT (f32 -> f64): c_g, mpc_g (immediately before the min_consumption
     #                     floor and [0,1] MPC clip)
-    # Boundary closes inside _interp_c_and_mpc_at_cell (solver.py:954-955)
-    # and the inline per_kv_kr in retirement_foc_jac_ccv (solver.py:1025-1026).
+    # Boundary closes inside _interp_c_and_mpc_at_cell and the inline
+    # per_kv_kr in retirement_foc_jac_ccv (both in solver.py).
     # Nothing fp32 ever exits the multilinear closure.
     #
     # WARNING: f32 path produces alphas that differ from f64 by ~1e-5 relative
@@ -391,6 +391,31 @@ def bequest_marginal_inv(mu, A, gamma, b_bar, delta=DELTA_BEQUEST):
     return A * np.maximum(inner, 0.0)
 
 
+# Federal income tax, 2019 TCJA single-filer schedule, in units of the Social
+# Security average wage index: (lower bound, tax owed at the lower bound,
+# marginal rate above it). See docs/LABOUR.md section 2.
+INCOME_TAX_BRACKETS = (
+    (0.00, 0.0000, 0.10),
+    (0.18, 0.0180, 0.12),
+    (0.72, 0.0828, 0.22),
+    (1.54, 0.2632, 0.24),
+    (2.94, 0.5992, 0.32),
+    (3.73, 0.8520, 0.35),
+    (9.32, 2.8085, 0.37),
+)
+
+
+def progressive_income_tax(taxable):
+    """Tax owed on ``taxable`` income under INCOME_TAX_BRACKETS, elementwise."""
+    taxable = np.asarray(taxable, dtype=float)
+    tax = np.zeros_like(taxable)
+    upper_bounds = [b[0] for b in INCOME_TAX_BRACKETS[1:]] + [np.inf]
+    for (lo, base, rate), hi in zip(INCOME_TAX_BRACKETS, upper_bounds):
+        m = (taxable <= hi) if lo == 0.0 else (taxable > lo) & (taxable <= hi)
+        tax[m] = base + (taxable[m] - lo) * rate
+    return tax
+
+
 def disposable_income_working(y_gross):
     """After-tax labor income using the same progressive schedule as prior model."""
     y = np.asarray(y_gross, dtype=float)
@@ -398,23 +423,7 @@ def disposable_income_working(y_gross):
     payroll_tax = 0.106 * np.minimum(y, 2.5)
     taxable_income = np.maximum(0.0, y - payroll_tax)
 
-    tax = np.zeros_like(taxable_income)
-    m = taxable_income <= 0.18
-    tax[m] = taxable_income[m] * 0.10
-    m = (taxable_income > 0.18) & (taxable_income <= 0.72)
-    tax[m] = 0.018 + (taxable_income[m] - 0.18) * 0.12
-    m = (taxable_income > 0.72) & (taxable_income <= 1.54)
-    tax[m] = 0.0828 + (taxable_income[m] - 0.72) * 0.22
-    m = (taxable_income > 1.54) & (taxable_income <= 2.94)
-    tax[m] = 0.2632 + (taxable_income[m] - 1.54) * 0.24
-    m = (taxable_income > 2.94) & (taxable_income <= 3.73)
-    tax[m] = 0.5992 + (taxable_income[m] - 2.94) * 0.32
-    m = (taxable_income > 3.73) & (taxable_income <= 9.32)
-    tax[m] = 0.8520 + (taxable_income[m] - 3.73) * 0.35
-    m = taxable_income > 9.32
-    tax[m] = 2.8085 + (taxable_income[m] - 9.32) * 0.37
-
-    return taxable_income - tax
+    return taxable_income - progressive_income_tax(taxable_income)
 
 
 def compute_pension_after_tax(z_grid, avg_det):
@@ -455,20 +464,6 @@ def compute_pension_after_tax(z_grid, avg_det):
     hi = aime > b2
     pension[hi] = r1 * b1 + r2 * (b2 - b1) + r3 * (aime[hi] - b2)
 
-    tax = np.zeros_like(pension)
-    m = pension <= 0.18
-    tax[m] = pension[m] * 0.10
-    m = (pension > 0.18) & (pension <= 0.72)
-    tax[m] = 0.018 + (pension[m] - 0.18) * 0.12
-    m = (pension > 0.72) & (pension <= 1.54)
-    tax[m] = 0.0828 + (pension[m] - 0.72) * 0.22
-    m = (pension > 1.54) & (pension <= 2.94)
-    tax[m] = 0.2632 + (pension[m] - 1.54) * 0.24
-    m = (pension > 2.94) & (pension <= 3.73)
-    tax[m] = 0.5992 + (pension[m] - 2.94) * 0.32
-    m = (pension > 3.73) & (pension <= 9.32)
-    tax[m] = 0.8520 + (pension[m] - 3.73) * 0.35
-    m = pension > 9.32
-    tax[m] = 2.8085 + (pension[m] - 9.32) * 0.37
-
-    return pension - tax
+    # Benefits are taxed under the same progressive schedule as labor income
+    # but are exempt from the payroll tax.
+    return pension - progressive_income_tax(pension)

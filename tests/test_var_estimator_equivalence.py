@@ -1,7 +1,7 @@
 """Verify OLS = SUR/GLS = constrained-LS for our restricted VAR setup.
 
 The CCV w8566 §2.2.r restriction zeros out the same set of regressors in EVERY
-equation (the lagged-x columns of Phi). So all 6 equations have an identical
+equation (the lagged-x columns of Phi). So all 5 equations have an identical
 regressor matrix X. By Zellner's "irrelevance" result, when all SUR equations
 share the same regressors, the SUR/GLS estimator collapses to equation-by-
 equation OLS.
@@ -29,7 +29,7 @@ sys.path.insert(0, str(REPO))
 
 CSV = REPO / "data" / "var_dataset.csv"
 COLUMNS = ["cape", "spr", "y_1", "xr", "xb"]
-STATE_COLS = [0, 1, 2]       # cape, spr, y_1 (state predictors; real-yields pivot)
+STATE_COLS = [0, 1, 2]       # cape, spr, y_1 (state predictors)
 RET_COLS = [3, 4]            # xr, xb (zeroed by §2.2.r)
 
 
@@ -113,7 +113,7 @@ def estimate_M3_constrained_full(data):
     """Full-X unrestricted OLS, then apply restriction via the constraint
     R*vec(Phi) = 0.
 
-    Method: estimate unrestricted Phi_full by OLS on all 6 lagged columns.
+    Method: estimate unrestricted Phi_full by OLS on all 5 lagged columns.
     The §2.2.r restriction sets the columns of Phi corresponding to xr, xb
     to zero. With all equations sharing X, the constrained OLS solution is
     equivalent to dropping those columns from X. This script verifies that
@@ -125,17 +125,16 @@ def estimate_M3_constrained_full(data):
     z_bar = data.mean(axis=0)
     Z = data - z_bar
     Y = Z[1:, :]
-    X_full = Z[:-1, :]                     # ALL 6 lagged columns
+    X_full = Z[:-1, :]                     # ALL 5 lagged columns
     T, n = Y.shape
 
     # Unrestricted: full design
     Phi_unrestr_T, _, _, _ = np.linalg.lstsq(X_full, Y, rcond=None)  # (n, n)
-    # Phi_unrestr_T is (regressors, equations) so transpose for (n, n) Phi format
-    # In our usual convention: Phi[i,j] = coeff of lagged z_j in eq for z_i.
-    # lstsq returns coeffs[k, j] = coeff of regressor k in equation j. With
-    # full X (regressor k = lagged z_k), this gives Phi[j, k] = coeffs[k, j],
-    # i.e. Phi = coeffs.T.
-    Phi_unrestr = Phi_unrestr_T.T
+    # Phi_unrestr_T is (regressors, equations); the (n, n) Phi format is its
+    # transpose. In our usual convention: Phi[i,j] = coeff of lagged z_j in
+    # eq for z_i. lstsq returns coeffs[k, j] = coeff of regressor k in
+    # equation j. With full X (regressor k = lagged z_k), this gives
+    # Phi[j, k] = coeffs[k, j], i.e. Phi = coeffs.T.
 
     # Apply restriction column-wise: for each return column ret_j, the corresponding
     # column of Phi must be zero. Equivalent to imposing on each equation that
@@ -282,7 +281,7 @@ if __name__ == "__main__":
     print(f"  ||Phi_M2[:, ret_cols]||  = {np.linalg.norm(Phi_M2[:, RET_COLS]):.3e}")
     print(f"  ||Phi_M3[:, ret_cols]||  = {np.linalg.norm(Phi_M3[:, RET_COLS]):.3e}")
     print()
-    print(f"  FGLS coefficient stability across iterations:")
+    print("  FGLS coefficient stability across iterations:")
     for i in range(1, len(hist)):
         delta = float(np.max(np.abs(hist[0] - hist[i])))
         print(f"    iter 0 vs iter {i}: max delta = {delta:.3e}")

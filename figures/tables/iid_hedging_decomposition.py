@@ -15,7 +15,7 @@ Within each panel (6 rows):
 Columns:
   Age in 5-year steps from 30 to 90 (13 columns).
 
-Policy evaluation point (matches _lab_gamma_compare.py convention):
+Policy evaluation point (matches figures/scripts/make_gamma_compare.py convention):
   z      : multilinear midpoint over indices (n_z // 2 - 1, n_z // 2)
   state  : multilinear midpoint over 2x2x2 corners (cape, spr, y_1)
            around (n // 2 - 1, n // 2) in each axis.
@@ -54,7 +54,7 @@ START_AGE = 22                        # model start age
 # ── policy lookup ────────────────────────────────────────────────────────────
 def median_wealth_path():
     if not SIM_CACHE.exists():
-        raise FileNotFoundError(f"Missing sim cache {SIM_CACHE.name}; run _lab_pyramid.py first.")
+        raise FileNotFoundError(f"Missing sim cache {SIM_CACHE.name}; run figures/scripts/make_pyramid.py first.")
     d = np.load(SIM_CACHE, allow_pickle=False)
     alive = d["alive"].astype(bool)
     x = d["x"]
@@ -162,7 +162,6 @@ def write_panel(lam: float, iid_demand: tuple, hedge_demand: tuple,
 
 
 def build_table(data: dict, age_indices: np.ndarray) -> str:
-    n_cols = 1 + len(AGES_COL)
     out = []
     out.append(r"\begin{table}[!t]")
     out.append(r"\centering")

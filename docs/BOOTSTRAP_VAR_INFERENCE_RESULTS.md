@@ -45,7 +45,7 @@ premium. Maintained-model uncertainty (AR(1) inflation specification,
 EH decomposition, CLM duration, lambda-loading interpretation) is not
 captured.
 
-## Self-verification (Section 5 of handoff)
+## Self-verification
 
 | Check | Conditional (headline) | Refit (robustness) |
 |---|---|---|
@@ -205,7 +205,6 @@ the `lambda=0.5` interval includes zero.
 - Lifecycle policy-function uncertainty (consumption-savings rules,
   portfolio choices, welfare): these would require solving the full
   lifecycle model in every draw, which is computationally infeasible.
-  Section 7 of the handoff describes a 3-scenario compromise if needed.
 
 ## Known finite-sample artifacts
 

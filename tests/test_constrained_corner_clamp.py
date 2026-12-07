@@ -1,7 +1,7 @@
-"""Constrained-corner clamp in ``_lift_to_wealth_grid`` (CRITICAL fix).
+"""Constrained-corner clamp in ``_lift_to_wealth_grid``.
 
-The post-pivot solver did NOT implement a true borrowing-constrained corner;
-plain ``jnp.interp`` linearly blended the artificial ``egm_anchor`` (or the
+Without the clamp the solver did not implement a true borrowing-constrained
+corner: plain ``jnp.interp`` linearly blended the artificial ``egm_anchor`` (or the
 ``tiny_savings`` fallback) with the smallest unconstrained interior FOC
 solution, producing meaningless ``c < W, alpha != 0`` policies at low wealth.
 
@@ -336,7 +336,7 @@ def test_corner_solution_at_lowest_wealth_grid_point():
 
     # 3-axis template (matches the canonical smoke pattern); the
     # ``prepare_predictability_system`` projection slices it down to the
-    # System I (y_1 only) shape.
+    # System 1 (y_1 only) shape.
     template = DiscretizationConfig(
         n_wealth=10,
         wealth_min=0.01,         # below any plausible W_implied

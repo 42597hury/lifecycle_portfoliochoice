@@ -367,8 +367,8 @@ def calibrate_earnings_dependent_mortality(
         print("=" * W)
         print(f"  Income params: rho={rho:.4f}  sigma_z={sigma_z:.4f}")
         print(f"  z grid: {len(z_grid)} pts  [{z_grid.min():.4f}, {z_grid.max():.4f}]")
-        print(f"  SSA table: 2017 (2020 TR), gender-averaged")
-        print(f"  Targets: Chetty et al. (2016), race-adjusted, gender-averaged")
+        print("  SSA table: 2017 (2020 TR), gender-averaged")
+        print("  Targets: Chetty et al. (2016), race-adjusted, gender-averaged")
         print()
         print(f"  {'z':>8} {'pctile':>7} {'chi':>8} {'target':>8} "
               f"{'actual':>8} {'err(yr)':>8}")
@@ -379,7 +379,7 @@ def calibrate_earnings_dependent_mortality(
                   f"{errors[i]:+8.5f}")
 
         print()
-        print(f"  Survival probs at key ages (lowest z -> highest z):")
+        print("  Survival probs at key ages (lowest z -> highest z):")
         for age in [40, 50, 60, 70, 80, 90]:
             if start_age <= age <= terminal_age:
                 t = age - start_age
@@ -394,30 +394,3 @@ def calibrate_earnings_dependent_mortality(
         print("=" * W)
 
     return survival_probs_2d, chi_vec, diagnostics
-
-
-if __name__ == "__main__":
-    # Run with your current notebook parameters
-    rho = 0.97
-    pz, mu_eta1, sigma_eta1 = 0.9, -0.01, 0.12
-    mu_eta2, sigma_eta2 = 0.09, 0.05
-
-    sigma_z = compute_sigma_z(rho, pz, mu_eta1, sigma_eta1, mu_eta2, sigma_eta2)
-
-    # Simulate the z grid your Precompute would create (5 points, ±3 sigma)
-    n_z = 7
-    z_grid = np.linspace(-3 * sigma_z, 3 * sigma_z, n_z)
-
-    surv_2d, chi, diag = calibrate_earnings_dependent_mortality(
-        start_age=25, terminal_age=80,
-        z_grid=z_grid,
-        rho=rho, pz=pz,
-        mu_eta1=mu_eta1, sigma_eta1=sigma_eta1,
-        mu_eta2=mu_eta2, sigma_eta2=sigma_eta2,
-        verbose=True,
-    )
-
-    print(f"\nOutput shapes:")
-    print(f"  survival_probs_2d : {surv_2d.shape}  (n_age x n_z)")
-    print(f"  chi_vec           : {chi.shape}")
-    print(f"\n  Ready for integration into LifecyclePortfolioModel.")

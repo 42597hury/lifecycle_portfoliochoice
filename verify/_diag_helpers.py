@@ -1,29 +1,27 @@
 """Shared bundle-rehydration helpers for verify/* diagnostics.
 
-After the 2026-05-08 real-yields pivot, the only VAR builders are the three
-real-yields ones (System 1 / System 2 / Full). Legacy bundles solved against
-the 4-axis nominal model (System I/II/III/IV with rtb-as-state) cannot be
-reloaded on this code path: the precompute and FOC kernels are 3-axis now,
-and the old hardcoded VAR builders have been removed from lifecycle.var.
+The VAR builders in lifecycle.var cover the three real-yields systems
+(System 1 / System 2 / Full) on the 3-axis financial state (cape, spr, y_1).
+Bundles produced by an older model version with a different state vector
+cannot be reloaded: the precompute and FOC kernels assume the current state
+layout, and the older VAR builders no longer exist.
 
 These helpers centralize the reload-time policy:
-  * If the bundle's metadata declares a NEW system code (1/2/full), pick the
-    corresponding builder and rebuild the precompute.
-  * Otherwise (legacy nominal codes I/II/III/IV with state names from
-    {dp, cy, spr, rtb}), raise a clear error pointing the user at the
-    pivot doc and at re-solving against the new model.
+  * If the bundle's metadata declares a current system code (1/2/full), pick
+    the corresponding builder and rebuild the precompute.
+  * Otherwise (older system codes or state names), raise a clear error.
 """
 from __future__ import annotations
 
 from typing import Any
 
 
-# Legacy state-name signals used by pre-pivot bundles. If we see any of these
-# axis names in the bundle's predictability_ablation block we know we're
-# looking at a 4-axis nominal bundle that the new code cannot rehydrate.
+# State-axis names that only an older model version used. If we see any of
+# these in the bundle's predictability_ablation block we know the bundle
+# cannot be rehydrated by the current code.
 _LEGACY_STATE_NAMES = frozenset({"dp", "cy", "rtb"})
 
-# Legacy system codes (pre-pivot Roman numerals). The current
+# System codes from the older model version (Roman numerals). The current
 # predictability_ablation module rejects these explicitly via
 # _RETIRED_SYSTEM_CODES; we mirror that list here so we can produce a
 # tailored message before the call ever reaches lifecycle.
@@ -38,19 +36,11 @@ _LEGACY_SYSTEM_CODES = frozenset({
 
 def _legacy_bundle_message(bundle_path: Any, marker: str) -> str:
     return (
-        f"Bundle {bundle_path} was solved against the pre-pivot 4-axis nominal "
-        f"model (state vector (dp/cy, spr, rtb, y_1)); marker = {marker!r}.\n"
-        "The 2026-05-08 real-yields pivot replaced that model with a 3-axis "
-        "real-yields model on (cape, spr, y_1). The old VAR builders and "
-        "rtb-as-state precompute path have been removed from lifecycle/.\n"
-        "Diagnostic scripts on this branch cannot rebuild the precompute that "
-        "matches a legacy bundle's policy shape, so reload is rejected.\n"
-        "Options:\n"
-        "  * For retrospective analysis, use the pre-pivot revision of this "
-        "    repo (commit 73dee67~ or earlier) to load the bundle.\n"
-        "  * For forward analysis, re-solve under the new 3-axis canonical "
-        "    via verify/benchmark_bundle.py and the corresponding new bundle.\n"
-        "See docs/handoff/HANDOFF_REAL_YIELDS_PIVOT.md for details."
+        f"Bundle {bundle_path} was produced by an older model version with a "
+        f"different financial state vector (marker = {marker!r}) and cannot be "
+        "loaded: the current precompute uses the 3-axis state (cape, spr, y_1) "
+        "and the older VAR builders no longer exist. Re-solve the bundle with "
+        "the current model (see runs/)."
     )
 
 
@@ -59,8 +49,8 @@ def build_bundle_var_config(metadata: dict, bundle_path: Any = "<bundle>") -> di
 
     Reads metadata.run_config.predictability_ablation.system_code (preferred)
     or falls back to system_label / state_names heuristics. Raises a clear
-    error for legacy nominal bundles (System I..IV) that cannot be rehydrated
-    against the post-pivot 3-axis precompute.
+    error for bundles from an older model version that cannot be rehydrated
+    against the current 3-axis precompute.
 
     The returned dict is the same shape as build_real_full_var_config(...)[0]:
     it can be passed to lifecycle.precompute.build_model.
@@ -77,7 +67,7 @@ def build_bundle_var_config(metadata: dict, bundle_path: Any = "<bundle>") -> di
     system_label = pa.get("system_label", "")
     state_names = pa.get("state_names") or ()
 
-    # Legacy detection — anything that looks like the old 4-axis nominal model.
+    # Legacy detection — anything that looks like an older model version.
     if (
         system_code in _LEGACY_SYSTEM_CODES
         or any(name in _LEGACY_STATE_NAMES for name in state_names)

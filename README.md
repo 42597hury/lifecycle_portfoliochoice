@@ -1,5 +1,10 @@
 # Real Term Premia in Life-Cycle Portfolio Choice
 
+[![CI](https://github.com/42597hury/lifecycle_portfoliochoice/actions/workflows/ci.yml/badge.svg?branch=thesis)](https://github.com/42597hury/lifecycle_portfoliochoice/actions/workflows/ci.yml)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
+![JAX](https://img.shields.io/badge/solver-JAX-orange)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 **Hugo Ryberg** · MSc thesis in Economics, Stockholm School of Economics (Spring 2026)
 Supervisor: Zoltan Racz
 
@@ -44,33 +49,59 @@ real bonds (red) and short real bills (green). Faint lines are λ = 0, vivid lin
   written in **JAX** (`vmap` + `jit`) and sharded across four NVIDIA H100 GPUs. Grid
   convergence diagnostics are in the thesis appendix.
 
+## Engineering notes
+
+- **Solver.** Backward induction over 78 ages on a grid of 12×12×12 financial states ×
+  20 persistent-income nodes × 100 wealth points (~270 million Newton cells per solve).
+  Each cell's two portfolio first-order conditions are solved by a Newton iteration with
+  backtracking line search inside `jax.lax.while_loop`; cells are independent, so the
+  age step is `vmap`-ed over the state grid and `pmap`-ed across devices, with chunking
+  to bound GPU memory.
+- **Numerics.** Gauss–Hermite quadrature on Cholesky-orthogonalised VAR innovations,
+  mixture-normal quadrature for the income shocks, fp32 gathers with fp64 arithmetic in
+  the first-order conditions, and a grid-convergence study (appendix) showing the policy
+  has entered its asymptotic regime.
+- **Robustness.** Per-age checkpointing with a configuration hash, interrupt-safe partial
+  bundles, atomic writes, and a regression suite (`tests/`) that pins the zero-mean income
+  constraints, the solver and simulator return formulas, checkpoint resume on interrupt
+  and Newton failure accounting. `verify/` adds Euler-equation residuals, a no-arbitrage
+  check on the discretised return system and solver/simulator parity.
+- **Reproducibility.** Every figure and table in the thesis maps to a script
+  ([REPRODUCING.md](REPRODUCING.md)); figure scripts read saved policy bundles and never
+  re-solve, so they run on a laptop in minutes.
+
 ## Repository layout
 
 ```
-lifecycle/             core solver, simulation and model definitions (JAX)
-configs/               canonical parameters and run configurations
+lifecycle/             core package: model, VAR, discretisation, JAX solver, simulator
+configs/               canonical calibration
+runs/                  GPU scripts that produce the solver bundles behind the figures
+figures/               figure and table scripts; figures/out/ holds the thesis figures
+analysis/              scripts behind numbers reported in the text and appendix
+verify/                Euler-equation, no-arbitrage and bundle verification tools
 data/                  raw inputs, VAR dataset builders, bootstrap output
-figures/               figure scripts; figures/out/ holds the thesis figures and tables
-scripts/, verify/      analysis, calibration and verification scripts
 tests/                 pytest suite
+docs/                  design documents (model, income, utility, returns, state space)
 paper/                 the thesis PDF
-docs/                  design documents and the detailed code guide
 ```
 
-- [SUBMISSION_README.md](SUBMISSION_README.md) maps every thesis figure and table to the
-  script that produces it.
-- [docs/CODE_GUIDE.md](docs/CODE_GUIDE.md) is the detailed technical guide to the solver.
+[REPRODUCING.md](REPRODUCING.md) maps every thesis figure and table to the script that
+produces it and explains what runs on a laptop versus a GPU.
 
 ## Getting started
 
 ```bash
 pip install -r requirements.txt        # CPU
-pip install -r requirements-gpu.txt    # CUDA / TPU
-pytest                                 # quick smoke test (~2 min)
+pip install -r requirements-gpu.txt    # CUDA
+pytest                                 # tests solve tiny grids; 15-30 min on a laptop
 ```
 
-Full solves at the thesis grid resolution need GPUs; solver output bundles (~95 GB) are
-not included but can be regenerated from `configs/`.
+Full solves at the thesis grid resolution take hours on multiple GPUs (see `runs/`);
+the resulting bundles (~95 GB) are not included.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
 
 ## Citation
 

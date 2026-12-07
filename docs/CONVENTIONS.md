@@ -1,11 +1,11 @@
 # CONVENTIONS — TIMING, INDEXING, UNITS, AND SIGN CONVENTIONS
 
 **Purpose:** Single source of truth for every convention that cuts across modules.
-Any agent working on the codebase should read this first and cross-check against
+Read this before changing any module, and cross-check against
 the code before assuming a convention.
 
 **Code references:** `model.py`, `precompute.py`, `solver.py`, `simulation.py`,
-`var.py`, `data/build_var_dataset.py`.
+`var.py`, `data/build_var_dataset_real_eh_lambda.py`.
 
 ---
 

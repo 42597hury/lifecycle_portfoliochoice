@@ -8,12 +8,12 @@ zero-filled and are masked off via the ``alive`` panel.
 
 RNG strategy: NumPy ``rng.uniform`` / ``rng.standard_normal`` are pre-generated
 on the host and shipped to device as ``(n_sim, n_age, n_cols)`` arrays. This
-keeps the kernel pure and preserves bit-equivalence with the Numba simulator
-when policies are unchanged.
+keeps the kernel pure and makes a run reproducible from ``(seed, policies)``
+alone, independent of the device.
 
 Wealth-extrapolation policy:
     Inside the wealth grid: linear interp.
-    Outside: flat extrap (fast_interp_1d's flat-tail variant).
+    Outside: flat extrap (``_flat_interp_1d``).
     Above wealth_max only: rescale c_t by x_t / wealth_max so the consumption
     rate (c/x) is preserved at the upper edge — matches CRRA homotheticity.
 
@@ -22,7 +22,7 @@ Wealth-dynamics in the simulated economy:
     implementation in solver._ccv_log_return_and_grad. Solver and
     simulator MUST compute R_p identically at every realisation,
     otherwise every Euler-residual and policy-evaluation diagnostic
-    is biased by the Jensen-minus-Itô wedge (see docs/CCV_RETURNS.md).
+    is biased by the Jensen-minus-Itô wedge (see docs/RETURNS.md).
 
 Bankruptcy: NO clamp on estate_t (under CCV, R_p = exp(r_p^CCV) > 0,
     so s * R_p > 0 whenever s > 0; the clamp is unnecessary).
@@ -32,8 +32,6 @@ from __future__ import annotations
 
 import time
 import warnings
-from functools import partial
-from typing import Optional, Union
 
 import jax
 import jax.lax as lax
@@ -41,7 +39,9 @@ import jax.numpy as jnp
 import numpy as np
 from jax import jit, vmap
 
-from lifecycle.model import disposable_income_working, compute_pension_after_tax
+from lifecycle.model import (
+    INCOME_TAX_BRACKETS, disposable_income_working, compute_pension_after_tax,
+)
 from lifecycle.numerics import _normal_bin_probs
 
 __all__ = ["simulate_lifecycle"]
@@ -91,8 +91,8 @@ def _resolve_initial_state_indices(n_simulations, pc, initial_state, rng):
 
 def _build_return_factor(Sigma_r_cond):
     """Cholesky factor of the conditional return covariance — matches the
-    rest of the codebase's convention (state grid, state quadrature, return
-    quadrature all Cholesky as of 2026-04-30).
+    rest of the codebase's convention (state grid, state quadrature and
+    return quadrature are all built on Cholesky factors).
     """
     Sigma = np.asarray(Sigma_r_cond, dtype=float)
     Sigma = 0.5 * (Sigma + Sigma.T)
@@ -177,33 +177,21 @@ def _draw_discrete(probs, u):
 
 
 def jax_disposable_income(y_gross):
-    """JAX port of ``model.scalar_disposable_income`` (7 progressive brackets).
+    """JAX port of ``model.disposable_income_working`` (7 progressive brackets).
 
-    Bit-identical (to ~1e-15) with model.scalar_disposable_income for any
-    finite scalar ``y_gross``. Uses ``jnp.where`` rather than a Python if/elif
-    tower so it traces under jit + vmap.
+    Agrees with ``model.disposable_income_working`` to ~1e-15 for any finite
+    scalar ``y_gross``. Uses ``jnp.where`` rather than a Python if/elif tower
+    so it traces under jit + vmap.
     """
     payroll_tax = 0.106 * jnp.minimum(y_gross, 2.5)
     taxable = jnp.maximum(0.0, y_gross - payroll_tax)
-    tax = jnp.where(
-        taxable <= 0.18, taxable * 0.10,
-        jnp.where(
-            taxable <= 0.72, 0.018 + (taxable - 0.18) * 0.12,
-            jnp.where(
-                taxable <= 1.54, 0.0828 + (taxable - 0.72) * 0.22,
-                jnp.where(
-                    taxable <= 2.94, 0.2632 + (taxable - 1.54) * 0.24,
-                    jnp.where(
-                        taxable <= 3.73, 0.5992 + (taxable - 2.94) * 0.32,
-                        jnp.where(
-                            taxable <= 9.32, 0.8520 + (taxable - 3.73) * 0.35,
-                            2.8085 + (taxable - 9.32) * 0.37,
-                        ),
-                    ),
-                ),
-            ),
-        ),
-    )
+    # Same bracket table as model.progressive_income_tax, as a nested
+    # jnp.where chain so it traces under jit + vmap.
+    lo, base, rate = INCOME_TAX_BRACKETS[-1]
+    tax = base + (taxable - lo) * rate
+    for (lo, base, rate), (hi, _, _) in zip(reversed(INCOME_TAX_BRACKETS[:-1]),
+                                            reversed(INCOME_TAX_BRACKETS[1:])):
+        tax = jnp.where(taxable <= hi, base + (taxable - lo) * rate, tax)
     return taxable - tax
 
 
@@ -216,7 +204,7 @@ def _interp_policy_zw_at_corner(arr4d, t_idx, iz_lo, frac_z, j_s, x_t, wealth_gr
 
 def _trilinear_z_w_lookup(arr4d, t_idx, iz_lo, frac_z,
                            j_corners, w_corners, x_t, wealth_grid):
-    """Sum-reduce ``w_corners[c] * interp_at_corner_c`` for c in 0..7."""
+    """Sum-reduce ``w_corners[c] * interp_at_corner_c`` over the 2**n_state state-grid corners."""
     def per_corner(j, w):
         return w * _interp_policy_zw_at_corner(arr4d, t_idx, iz_lo, frac_z,
                                                 j, x_t, wealth_grid)
@@ -249,12 +237,10 @@ def _build_simulate_kernel(
     are baked in at trace time. Generic over n_state via the static
     ``corner_offsets`` table and ``strides`` array.
 
-    Real-yields pivot: realised ``log_R_bill_{t+1} = s_t[y_1_idx]`` is read
-    off the CURRENT-period state (deterministic given s_t, no v^s draw on
-    the bill leg). The return block still carries (xr, xb).
+    Bill leg: realised ``log_R_bill_{t+1} = s_t[y_1_idx]`` is read off the
+    CURRENT-period state (deterministic given s_t, no v^s draw on the bill
+    leg). The return block carries the excess returns (xr, xb).
     """
-    n_corners = 1 << int(n_state)
-
     def step_fn(carry, draws_t):
         z_val, s_t, x_t, alive, income_t, t_idx = carry
         u = draws_t["u"]   # (4,)
@@ -316,8 +302,8 @@ def _build_simulate_kernel(
         v_s = L_ss @ z_innov
 
         # ----- Real bill rate: deterministic given current state -----
-        # Real-yields pivot: log_R_bill_{t+1} = s_t[y_1_idx]. No dependence
-        # on the v^s draw — the bill is risk-free given s_t.
+        # log_R_bill_{t+1} = s_t[y_1_idx]. No dependence on the v^s draw —
+        # the bill is risk-free given s_t.
         log_R_bill = s_t[y_1_idx]
 
         # ----- Next-period state vector (carries forward to t+1) -----
@@ -472,7 +458,7 @@ def _wealth_offgrid_diagnostics(sim_x, sim_alive, wealth_grid):
         "below_frac": below_frac,
         "above_frac": above_frac,
         "off_frac": off_frac,
-        "negative_frac": negative_frac,                  # NEW: x_t < 0 cells
+        "negative_frac": negative_frac,                  # x_t < 0 cells
         "max_off_frac": float(np.nanmax(off_frac)) if not np.all(no_alive) else float("nan"),
         "max_off_age_offset": int(np.nanargmax(off_frac)) if not np.all(no_alive) else -1,
         "max_negative_frac": float(np.nanmax(negative_frac)) if not np.all(no_alive) else float("nan"),
@@ -562,10 +548,9 @@ def simulate_lifecycle(
 
     rng = np.random.default_rng(seed)
 
-    # mu_eta2 / mu_eps2 are now derived and stored authoritatively on the
-    # model NamedTuple by `lifecycle.precompute.build_model` (Fix A —
-    # docs/scans/INCOME_PIPELINE_REVIEW_2026-05-09.md). The simulator reads
-    # them directly without a local recompute.
+    # mu_eta2 / mu_eps2 are derived and stored on the model NamedTuple by
+    # `lifecycle.precompute.build_model`. The simulator reads them directly
+    # without a local recompute.
 
     # --- Initialise z (continuous) ---
     if isinstance(initial_z, str) and initial_z == "normal":
@@ -588,10 +573,9 @@ def simulate_lifecycle(
             "starting indices."
         )
     else:
-        # Caller passed an explicit array of starting z-indices.
-        # pc.Pi_z was dropped (was reducible — see
-        # INCOME_PIPELINE_REVIEW_2026-05-09 MED-1). Array-of-indices was
-        # always the intended use of this branch.
+        # Caller passed an explicit array of starting z-indices. (Precompute
+        # carries no Pi_z transition matrix — it is reducible at canonical
+        # settings — so there is no Markov-chain draw to fall back on here.)
         arr = np.asarray(initial_z, dtype=np.int32)
         if arr.shape[0] != n_simulations:
             raise ValueError(
@@ -817,8 +801,8 @@ def simulate_lifecycle(
             f"simulate_lifecycle: {offgrid['max_negative_frac']:.2%} of alive "
             "households have x_t < 0 at some age — uncapped leverage produced "
             "catastrophic portfolio realisations. The simulation continues these "
-            "households on negative wealth (c_t = 0). Consider tightening the "
-            "leverage cap or widening wealth_min.",
+            "households on negative wealth (c_t = 0). Inspect the leveraged "
+            "policies near the wealth-grid edges or lower wealth_min.",
             stacklevel=2,
         )
 

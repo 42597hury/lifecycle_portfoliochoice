@@ -1,14 +1,13 @@
 """Regression tests for the Newton-failure-count diagnostic wiring.
 
-Three gates:
-  1. Bit-identity: enabling the diagnostic plumbing must not move policies.
+Three groups:
+  1. Bit-identity: the diagnostic plumbing must not move policies.
      The exit-code propagation is purely informational; ``c_w``, ``a_s_w``,
      ``a_b_w`` are computed from the Newton optimum independently of whether
-     the exit code was discarded or propagated. We can't compare against a
-     pre-fix reference inside this repo (the source files have already been
-     updated), so the bit-identity check here is structural: solving the
-     same tiny config twice from a clean Python session produces identical
-     policies.
+     the exit code was discarded or propagated. There is no reference solve
+     without the plumbing to compare against, so the bit-identity check here
+     is structural: solving the same tiny config twice from a clean Python
+     session produces identical policies.
   2. Failure-count smoke (lifecycle): a deliberately under-budgeted Newton
      (``max_iter=3``) must register non-zero ``total_newton_failures``;
      the same config with a generous budget (``max_iter=200``) must
@@ -22,7 +21,6 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
@@ -31,13 +29,13 @@ from configs._canonical import BASE_CONFIG, CANONICAL_SOLVER
 from lifecycle.model import DiscretizationConfig, SolverConfig
 from lifecycle.var import build_real_full_var_config_hardcoded
 from lifecycle.precompute import build_model, build_precompute
-from lifecycle.solver import EC_INTERIOR, run_lifecycle_solver
+from lifecycle.solver import run_lifecycle_solver
 from lifecycle import inf_horizon_solver as ihs
 
 
 # ---------------------------------------------------------------------------
-# Tiny configs (shared across gates; same shape as the histogram-fix bench).
-# Real-yields pivot: 3-axis state vector (cape, spr, y_1).
+# Tiny configs shared across the tests.
+# 3-axis financial state vector (cape, spr, y_1).
 # ---------------------------------------------------------------------------
 
 def _tiny_lifecycle_setup():
@@ -81,7 +79,7 @@ def _tiny_inf_horizon_setup():
 
 
 # ---------------------------------------------------------------------------
-# Gate 1: bit-identity (structural — same code path twice)
+# 1. Bit-identity (structural — same code path twice)
 # ---------------------------------------------------------------------------
 
 def test_lifecycle_bit_identity_back_to_back():
@@ -105,7 +103,7 @@ def test_lifecycle_bit_identity_back_to_back():
 
 
 # ---------------------------------------------------------------------------
-# Gate 2: lifecycle failure-count smoke
+# 2. Lifecycle failure-count smoke
 # ---------------------------------------------------------------------------
 
 def test_lifecycle_under_budgeted_newton_registers_failures():
@@ -139,8 +137,7 @@ def test_lifecycle_under_budgeted_newton_registers_failures():
 def test_lifecycle_well_budgeted_newton_has_few_failures():
     """max_iter=200 should leave the well-budgeted Newton with at most a
     handful of structurally-doomed cells (those where the FOC residual
-    scale dips below fp64 precision relative to tol*scale; see
-    docs/scans/NEWTON_FAILURE_STRUCTURE_2026-05-08.md).
+    scale dips below fp64 precision relative to tol*scale).
 
     The threshold is intentionally generous (< 5% of cells): the test's
     intent is to verify failure-count plumbing — well-budgeted runs must
@@ -166,7 +163,7 @@ def test_lifecycle_well_budgeted_newton_has_few_failures():
 
 
 # ---------------------------------------------------------------------------
-# Gate 3: inf-horizon failure-count smoke
+# 3. Inf-horizon failure-count smoke
 # ---------------------------------------------------------------------------
 
 def _inf_horizon_solver_config(max_iter_newton: int) -> SolverConfig:
@@ -225,7 +222,7 @@ def test_inf_horizon_well_budgeted_newton_has_few_failures():
     n_fail = int(diag["total_newton_failures"])
     # Allow up to a handful of failures: cold-start Newton on iteration 1 of
     # an inf-horizon loop can occasionally hit edge cases. The point is that
-    # the *count* is now real, not the constant 0 of the pre-fix bug.
+    # the *count* is real, not a constant 0 from exit codes being discarded.
     assert n_fail < 50, (
         f"Expected near-zero Newton failures with max_iter=200, got {n_fail}."
     )

@@ -1,7 +1,7 @@
 """
 Build the active AR(1)-matched 10-year real-yield VAR dataset.
 
-Baseline as of 2026-05-09:
+Construction:
 
   Short leg:  Shiller R, deflated by a static AR(1) one-year inflation forecast.
   Long leg:   Shiller RLONG, deflated by the same AR(1)'s average 10-year

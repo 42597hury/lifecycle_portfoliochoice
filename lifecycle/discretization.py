@@ -419,9 +419,8 @@ def get_eps_quadrature_corrected(model, n_nodes=3):
 
     The mixture-component means come straight from `model`. The zero-mean
     constraint mu_eps2 = -(pe/(1-pe)) * mu_eps1 is enforced upstream by
-    `lifecycle.precompute.build_model` (see Fix A in
-    docs/scans/INCOME_PIPELINE_REVIEW_2026-05-09.md), so reading
-    `model.mu_eps2` directly is the single source of truth.
+    `lifecycle.precompute.build_model`, so reading `model.mu_eps2` directly
+    is the single source of truth.
     """
     pe = float(model.pe)
     eps_nodes, eps_weights = _judd_mixture_quadrature(
@@ -433,7 +432,7 @@ def get_eps_quadrature_corrected(model, n_nodes=3):
 
     mean_check = float(np.sum(eps_nodes * eps_weights))
     if abs(mean_check) > 1e-10:
-        print(f"WARNING: transitory shock mean = {mean_check:.6e} (should be near 0)")
+        warnings.warn(f"transitory shock quadrature mean = {mean_check:.6e} (should be near 0)")
     return eps_nodes, eps_weights
 
 
@@ -445,9 +444,8 @@ def get_eta_quadrature_mixture(model, n_nodes=3):
 
     The mixture-component means come straight from `model`. The zero-mean
     constraint mu_eta2 = -(pz/(1-pz)) * mu_eta1 is enforced upstream by
-    `lifecycle.precompute.build_model` (see Fix A in
-    docs/scans/INCOME_PIPELINE_REVIEW_2026-05-09.md), so reading
-    `model.mu_eta2` directly is the single source of truth.
+    `lifecycle.precompute.build_model`, so reading `model.mu_eta2` directly
+    is the single source of truth.
     """
     pz = float(model.pz)
     eta_nodes, eta_weights = _judd_mixture_quadrature(
@@ -459,7 +457,7 @@ def get_eta_quadrature_mixture(model, n_nodes=3):
 
     mean_check = float(np.sum(eta_nodes * eta_weights))
     if abs(mean_check) > 1e-10:
-        print(f"WARNING: eta quadrature mean = {mean_check:.6e} (should be near 0)")
+        warnings.warn(f"persistent shock quadrature mean = {mean_check:.6e} (should be near 0)")
     return eta_nodes, eta_weights
 
 
@@ -572,22 +570,19 @@ def get_return_quadrature(model, n_nodes=1, lobatto_Z=None):
     `r = z @ L^T` where `L L^T = Sigma_r_cond` and `L` is lower-triangular.
     This matches the transform used by `get_state_quadrature`.
 
-    Per-axis K_i interpretation (under input return order `(rtb, xr, xb)`,
-    consistent with the field name `n_ret_nodes_1d = (K_rtb, K_xr, K_xb)`):
+    Per-axis K_i interpretation (under the return order `(xr, xb)`, so that
+    `n_ret_nodes_1d = (K_xr, K_xb)`):
 
-    - `K[0] = K_rtb`: refines the `z_0` axis. Because `L` is lower-triangular,
-      `z_0` is the only component of `z` that contributes to the rtb axis
-      of `r`, so this is a clean rtb-axis refinement.
-    - `K[1] = K_xr`: refines the `z_1` axis. `z_1` contributes to xr (and
-      not rtb), giving the xr residual after the rtb correlation has been
-      orthogonalized away.
-    - `K[2] = K_xb`: refines the `z_2` axis. `z_2` is the pure xb residual
-      after rtb and xr have been orthogonalized away (the `L[2,2]` direction).
+    - `K[0] = K_xr`: refines the `z_0` axis. Because `L` is lower-triangular,
+      `z_0` is the only component of `z` that contributes to the xr axis
+      of `r`, so this is a clean xr-axis refinement.
+    - `K[1] = K_xb`: refines the `z_1` axis. `z_1` is the pure xb residual
+      after the xr correlation has been orthogonalized away (the `L[1,1]`
+      direction).
 
-    These per-axis labels are honest under Cholesky, in contrast to the
-    legacy eigendecomposition transform where `K[i]` referred to the i-th
-    smallest-eigenvalue direction (mislabelled in code/docs as physical
-    asset axes — see `_check_kret_naming.py` for the empirical mismatch).
+    These per-axis labels are honest under Cholesky. An eigendecomposition
+    transform would not give them: there `K[i]` refers to the i-th
+    eigenvalue direction, which is a mixture of the physical asset axes.
 
     Parameters
     ----------
@@ -684,12 +679,12 @@ def get_state_quadrature(model, n_nodes=3, lobatto_Z=None):
 
     The Cholesky transform `v = L u` (lower-triangular) makes the per-axis
     K_per_dim[d] interpretable: under Cholesky factorization of Σ_ss with
-    state ordering (dp, spr, rtb, y_1) (default since 2026-05-07), axis 0 is
-    pure dp innovation, axis 1 is mostly spr innovation, axis 2 is
-    residual rtb innovation, axis 3 is residual y_1 innovation. Refining
-    the y_1 axis is the targeted lever for bond-return integration accuracy
-    at high γ × |α| because `M[xb, y_1]` is the dominant v-channel for
-    bond returns.
+    state ordering (cape, spr, y_1), axis 0 is pure cape innovation, axis 1
+    is spr innovation after the cape correlation is removed, and axis 2 is
+    the residual y_1 innovation. Refining the y_1 axis (the last one) is
+    the targeted lever for bond-return integration accuracy at high
+    γ × |α| because `M[xb, y_1]` is the dominant v-channel for bond
+    returns.
 
     Parameters
     ----------

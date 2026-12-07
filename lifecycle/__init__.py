@@ -1,58 +1,63 @@
 """
-lifecycle — life-cycle portfolio choice model with stocks, nominal bonds, and bills.
+lifecycle — life-cycle portfolio choice with stocks, long real bonds and real bills.
 
 Core modules:
 
   model               LifecyclePortfolioModel + utility/tax/bequest helpers
-  var                 VAR estimation, partition, and predictability ablations
-  discretization      Rouwenhorst, Judd quadrature, state grid construction
+  var                 VAR estimation and state/return partitioning
+  discretization      income-process quadrature and state-grid construction
   mortality           earnings-dependent survival calibration
   precompute          build_model() factory + Precompute container
-  solver              JAX-pure backward induction (EGM + 2D Newton)
-  inf_horizon_solver  CCV-style infinite-horizon benchmark
+  solver              JAX backward induction (EGM + 2D Newton)
+  inf_horizon_solver  infinite-horizon benchmark
   simulation          forward simulation
-  diagnostics         pre/post-solve calibration + Newton failure reports
-  numerics            shared bin-prob helpers
-  plots               pre/post-solve figures
+  diagnostics         terminal-age portfolio diagnostics
   policy_io           policy bundle save/load (saved_runs/<name>/)
-  predictability_ablation   systems I-IV (full VAR vs ablations)
+  predictability_ablation   full VAR vs restricted-predictor systems
+  bootstrap           block-bootstrap inference for the VAR
 
-JAX runtime configuration: this package configures JAX for float64 arithmetic
-and exposes a virtual multi-device CPU pool so the JAX solver can pmap across
-cores. Both must be set before any ``jax`` import — they are configured here
-at package import time. Users who set ``XLA_FLAGS`` themselves are not
+JAX runtime configuration: this package enables float64 arithmetic and, on a
+CPU-only host, exposes one virtual XLA device per core so the solver can pmap
+across cores. Both must be set before any ``jax`` import, so they are configured
+here at package import time. Users who set ``XLA_FLAGS`` themselves are not
 overridden.
+
+Environment variables:
+
+  LIFECYCLE_DISABLE_VIRTUAL_CPUS=1   skip the virtual-device pool (GPU/TPU hosts)
+  LIFECYCLE_JAX_CACHE_DIR            persistent compilation cache directory
+                                     (default ~/.cache/jax_lifecycle; "" disables)
+  LIFECYCLE_JAX_CACHE_MIN_COMPILE_SECS, LIFECYCLE_JAX_CACHE_MAX_SIZE_BYTES
+  LIFECYCLE_VERBOSE=1                log the runtime configuration at import
 """
 
-import os as _os
+import logging as _logging
 import multiprocessing as _mp
+import os as _os
+
+_log = _logging.getLogger(__name__)
+
+
+def _verbose() -> bool:
+    return _os.environ.get("LIFECYCLE_VERBOSE", "").lower() in ("1", "true", "yes")
 
 
 def _configure_xla_devices():
     """Expose ``len(jax.devices()) == cpu_count`` so the JAX solver can pmap
     across virtual devices on a CPU-only host. XLA's CPU backend is
-    single-threaded per device, so creating one virtual device per core is
-    the standard pattern for parallelising a pure-JAX workload on CPU.
+    single-threaded per device, so one virtual device per core is the standard
+    pattern for parallelising a pure-JAX workload on CPU.
 
     On GPU/TPU hosts this flag must NOT be set: ``--xla_force_host_platform_device_count``
-    forces XLA's host platform and HIDES the accelerator. Skipped when:
+    forces XLA's host platform and hides the accelerator. Skipped when:
 
     - ``XLA_FLAGS`` is already set (user customisation wins);
-    - ``JAX_PLATFORMS`` is set to anything that doesn't include ``cpu``
-      (e.g. ``cuda``, ``cuda,cpu`` — explicit GPU intent);
-    - ``LIFECYCLE_DISABLE_VIRTUAL_CPUS=1`` is set (explicit opt-out for
-      GPU/TPU runs on a host where JAX_PLATFORMS isn't otherwise customised).
-
-    On AWS p4d/p5 instances the standard recipe is::
-
-        export LIFECYCLE_DISABLE_VIRTUAL_CPUS=1
-        python verify/smoke.py    # JAX picks up the GPU automatically
+    - ``JAX_PLATFORMS`` is set to anything that doesn't include ``cpu``;
+    - ``LIFECYCLE_DISABLE_VIRTUAL_CPUS=1`` is set (explicit opt-out).
     """
     if "XLA_FLAGS" in _os.environ:
         return
     platforms = _os.environ.get("JAX_PLATFORMS", "").lower()
-    # If JAX_PLATFORMS is set and doesn't include CPU, the user wants
-    # accelerator-only — don't fight that.
     if platforms and "cpu" not in [p.strip() for p in platforms.split(",")]:
         return
     if _os.environ.get("LIFECYCLE_DISABLE_VIRTUAL_CPUS", "").lower() in ("1", "true", "yes"):
@@ -72,40 +77,20 @@ _jax.config.update("jax_enable_x64", True)
 
 
 def _configure_persistent_cache():
-    """Configure JAX's persistent compilation cache.
-
-    Cache directory:
-        ``LIFECYCLE_JAX_CACHE_DIR`` env var, falling back to
-        ``~/.cache/jax_lifecycle/``. Set to the empty string to disable
-        (skip all jax_compilation_cache_* config).
-
-    Min compile time threshold (seconds):
-        ``LIFECYCLE_JAX_CACHE_MIN_COMPILE_SECS`` env var (float),
-        default 1.0. Traces faster than this are not persisted.
-
-    Max cache size (bytes):
-        ``LIFECYCLE_JAX_CACHE_MAX_SIZE_BYTES`` env var (int),
-        default 10 * 1024**3 (10 GB). Use -1 for unlimited.
-
-    Prints one status line on enable so AWS log scrubbing can confirm.
-    """
+    """Configure JAX's persistent compilation cache (see module docstring)."""
     cache_dir_raw = _os.environ.get(
         "LIFECYCLE_JAX_CACHE_DIR",
         _os.path.expanduser("~/.cache/jax_lifecycle"),
     )
     if cache_dir_raw == "":
-        print("[lifecycle] JAX compilation cache: DISABLED (LIFECYCLE_JAX_CACHE_DIR='')", flush=True)
+        _log.debug("JAX compilation cache disabled (LIFECYCLE_JAX_CACHE_DIR='')")
         return
 
     cache_dir = _os.path.expanduser(cache_dir_raw)
     try:
         _os.makedirs(cache_dir, exist_ok=True)
     except OSError as exc:
-        print(
-            f"[lifecycle] JAX compilation cache: COULD NOT CREATE {cache_dir} ({exc}); "
-            f"continuing without persistent cache",
-            flush=True,
-        )
+        _log.warning("could not create JAX compilation cache at %s (%s); continuing without it", cache_dir, exc)
         return
 
     try:
@@ -121,68 +106,38 @@ def _configure_persistent_cache():
     _jax.config.update("jax_persistent_cache_min_compile_time_secs", min_secs)
     _jax.config.update("jax_persistent_cache_min_entry_size_bytes", -1)
     if max_bytes >= 0:
-        # Newer JAX versions support this; older ones ignore the unknown key.
         try:
             _jax.config.update("jax_compilation_cache_max_size_bytes", max_bytes)
         except (AttributeError, KeyError):
-            pass
+            pass  # older JAX versions do not have this option
 
     size_str = "unlimited" if max_bytes < 0 else f"{max_bytes / 1024**3:.1f} GB"
-    print(
-        f"[lifecycle] JAX compilation cache: enabled at {cache_dir} "
-        f"(min_compile={min_secs}s, max_size={size_str})",
-        flush=True,
-    )
+    _log.debug("JAX compilation cache at %s (min_compile=%ss, max_size=%s)", cache_dir, min_secs, size_str)
 
 
 _configure_persistent_cache()
 
 
 def _check_runtime_platform():
-    """Print active JAX platform once at import. Warns if running on CPU when
-    the env signals GPU intent (presence of CUDA-related env vars).
-
-    Why this exists: a GPU instance can silently fall through to CPU if
-    (a) plain ``jax`` was installed instead of ``jax[cuda12]``, or
-    (b) ``XLA_FLAGS=--xla_force_host_platform_device_count=...`` was set
-        somewhere up the stack and we didn't catch it. Both produce a
-        runnable but slow workload that AWS bills full GPU rates for.
-    """
+    """Log the active JAX platform; warn when GPU intent is signalled but JAX
+    only sees the CPU, since that produces a runnable but very slow workload."""
     try:
         devices = _jax.devices()
     except RuntimeError as exc:
-        print(f"[lifecycle] WARNING: jax.devices() raised: {exc}", flush=True)
-        print(
-            "[lifecycle] WARNING: GPU env hints set but JAX runtime failed to "
-            "enumerate devices. Likely cause: CUDA driver/runtime mismatch "
-            "with jax[cuda12] wheel. Run nvidia-smi and "
-            "`python -c 'import jax; print(jax.devices())'` to confirm.",
-            flush=True,
-        )
+        _log.warning("jax.devices() raised: %s. Check the CUDA driver/runtime against the "
+                     "installed jax[cuda12] wheel.", exc)
         return
     platforms = sorted({d.platform for d in devices})
-    summary = f"{len(devices)} device(s), platform(s)={platforms}"
-    print(f"[lifecycle] JAX runtime: {summary}", flush=True)
+    if _verbose():
+        print(f"[lifecycle] JAX runtime: {len(devices)} device(s), platform(s)={platforms}", flush=True)
 
     cpu_only = platforms == ["cpu"]
-    gpu_intent = any(
-        _os.environ.get(k) for k in (
-            "CUDA_VISIBLE_DEVICES",
-            "NVIDIA_VISIBLE_DEVICES",
-            "JAX_PLATFORMS",
-        )
-    ) or _os.environ.get("LIFECYCLE_DISABLE_VIRTUAL_CPUS", "").lower() in ("1", "true", "yes")
-
+    gpu_intent = any(_os.environ.get(k) for k in ("CUDA_VISIBLE_DEVICES", "NVIDIA_VISIBLE_DEVICES"))
     if cpu_only and gpu_intent:
-        print(
-            "[lifecycle] WARNING: GPU env hints set "
-            "(CUDA_VISIBLE_DEVICES / JAX_PLATFORMS / LIFECYCLE_DISABLE_VIRTUAL_CPUS) "
-            "but JAX reports CPU only. "
-            "Likely causes: (1) `pip install jax` instead of `pip install jax[cuda12]`; "
-            "(2) NVIDIA driver / CUDA runtime not present; "
-            "(3) `nvidia-smi` would fail. "
-            "Run `python -c \"import jax; print(jax.devices())\"` to confirm.",
-            flush=True,
+        _log.warning(
+            "CUDA environment variables are set but JAX reports CPU only. Likely causes: "
+            "plain `jax` installed instead of `jax[cuda12]`, or no NVIDIA driver present. "
+            "Run `python -c \"import jax; print(jax.devices())\"` to confirm."
         )
 
 

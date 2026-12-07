@@ -1,4 +1,15 @@
+# Core numerics
 numpy
 scipy
 pandas
-jax>=0.4.30
+jax>=0.4.30            # CPU build; for CUDA use requirements-gpu.txt
+
+# Figures and tables (LaTeX-rendered text requires a TeX installation)
+matplotlib
+
+# Reading the raw Shiller / Chapter-26 Excel inputs in data/Thesisdata/
+openpyxl
+xlrd
+
+# Test suite
+pytest

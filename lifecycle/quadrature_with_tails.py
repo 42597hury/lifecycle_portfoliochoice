@@ -131,7 +131,7 @@ def gauss_hermite_prescribed_tails(K: int, Z: float) -> tuple[np.ndarray, np.nda
         # i.e. Z >= sqrt(5) ~ 2.236.
         denom = Z * Z - 3.0
         if denom == 0:
-            raise ValueError(f"Z^2 = 3 is a degenerate case; pick another Z.")
+            raise ValueError("Z^2 = 3 is a degenerate case; pick another Z.")
         c = 3.0 * (Z * Z - 5.0) / denom
         if c < 0:
             raise ValueError(
@@ -272,7 +272,7 @@ def get_return_quadrature_with_axis_tails(model, K_per_dim, axis: int, Z: float)
     Drop-in replacement for `discretization.get_return_quadrature(model, K_per_dim)`
     that swaps the 1D rule on `axis` for a prescribed-tails rule with parameter Z.
 
-    Axis convention (post rtb-as-state migration, ret_names = ('xr', 'xb')):
+    Axis convention (ret_names = ('xr', 'xb')):
         axis = 0  ->  prescribed tails on xr residual (z_0)
         axis = 1  ->  prescribed tails on purified xb residual (z_1)  <-- bond axis
     """
@@ -289,11 +289,10 @@ def get_state_quadrature_with_axis_tails(model, K_per_dim, axis: int, Z: float):
     """State-innovation quadrature with prescribed tails on the chosen axis.
 
     Drop-in replacement for `discretization.get_state_quadrature(model, K_per_dim)`.
-    Under the default state ordering (dp, spr, rtb, y_1) (post 2026-05-07 dp migration):
-        axis = 0  ->  prescribed tails on dp axis
+    Under the state ordering (cape, spr, y_1):
+        axis = 0  ->  prescribed tails on cape axis
         axis = 1  ->  prescribed tails on spr-purified axis
-        axis = 2  ->  prescribed tails on rtb-purified axis (inflation surprise)
-        axis = 3  ->  prescribed tails on y_1-purified axis  <-- bond driver
+        axis = 2  ->  prescribed tails on y_1-purified axis  <-- bond driver
     """
     from lifecycle.discretization import _normalize_state_nodes  # lazy: avoid cycle
     n_state = int(model.n_state)
@@ -316,13 +315,11 @@ if __name__ == "__main__":
     # Validation suite: use the real-yields hardcoded VAR.
     from lifecycle.var import build_real_full_var_config_hardcoded
     from lifecycle.precompute import build_model
-    from lifecycle.discretization import get_return_quadrature, get_state_quadrature
+    from lifecycle.discretization import get_return_quadrature
 
     # mu_eta2 / mu_eps2 are derived inside `build_model` from
     # (pz, mu_eta1) and (pe, mu_eps1) per the zero-mean constraint
-    # E[eta] = E[eps] = 0 (Fix A in
-    # docs/scans/INCOME_PIPELINE_REVIEW_2026-05-09.md), so we don't pass
-    # them here.
+    # E[eta] = E[eps] = 0, so we don't pass them here.
     BASE_CFG = {
         "beta": 0.96, "gamma": 5.0, "b_bar": 10,
         "start_age": 22, "retire_age": 67, "terminal_age": 99,
@@ -369,7 +366,7 @@ if __name__ == "__main__":
     print("=" * 72)
     print(f"    {'config':<55}  {'|sumw-1|':>10}  {'|mean|':>10}  {'|cov-S|':>10}")
     # Return block is (xr, xb): axis 0 = xr and axis 1 = xb (the bond
-    # residual). rtb is in the state block, not the return block.
+    # residual). The bill has no residual: it is risk-free given the state.
     cases = [
         ("axis=1, Z=3, K=(5,3) [tails on xb]",   1, 3.0, (5, 3)),
         ("axis=1, Z=4, K=(5,3) [tails on xb]",   1, 4.0, (5, 3)),

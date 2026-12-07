@@ -79,8 +79,8 @@ class Precompute(NamedTuple):
       mu_r         (N_state, N_state, n_ret)  with n_ret == 2
                                         mu_r[i,j,0] = E[xr | s_t=i, s_{t+1}=j]  log excess stock return
                                         mu_r[i,j,1] = E[xb | s_t=i, s_{t+1}=j]  log excess bond return
-                                        Bill is real-risk-free in the real-yields
-                                        pivot: log_R_bill_{t+1} = state_t[y_1_idx]
+                                        The bill is real-risk-free:
+                                        log_R_bill_{t+1} = state_t[y_1_idx]
                                         is read off the CURRENT-period state, no
                                         bill row in mu_r.
       ret_nodes    (n_ret_quad, n_ret)  residual log-return shocks drawn from N(0, Sigma_r_cond)
@@ -164,7 +164,7 @@ class Precompute(NamedTuple):
     A_r: np.ndarray
     M_v_nodes: np.ndarray
 
-    # Exp of return-quadrature residual nodes (xr, xb only post rtb-as-state)
+    # Exp of return-quadrature residual nodes (xr, xb)
     exp_ret_stock: np.ndarray
     exp_ret_bond: np.ndarray
 
@@ -340,7 +340,7 @@ def build_precompute(model, disc_config=None, verbose=True):
     # Sigma_r_cond differs from Sigma_rr by the M·Sigma_ss·M' projection term,
     # which can be ~10–30x in this calibration; using the wrong matrix shrinks
     # the Itô vol-drag and inflates converged alpha_s past sensible levels.
-    # Patched 2026-05-06 (Sigma_rr matches CCV Table 2 vols + Markowitz alpha).
+    # With Sigma_rr the vols match CCV Table 2 and the Markowitz alpha.
     sigma2_xr = float(model.Sigma_rr[xr_pos, xr_pos])
     sigma2_xb = float(model.Sigma_rr[xb_pos, xb_pos])
     sigma_xrxb = float(model.Sigma_rr[xr_pos, xb_pos])
@@ -365,15 +365,13 @@ def build_precompute(model, disc_config=None, verbose=True):
     annuity_factors = annuity_factor(_y_1, _spr, model.b_bar)
 
     # --- Income discretization ---
-    # Pi_z dropped from Precompute: it was reducible at canonical
-    # (rho=0.991, n_z=11, n_stds=3.0) and was off the production hot path
-    # (the solver consumes pcj.eta_nodes; the simulator under
-    # initial_z='stationary' uses _normal_bin_probs). See
-    # docs/scans/INCOME_PIPELINE_REVIEW_2026-05-09.md MED-1.
-    # Construction here returns z_grid only; the transition matrix is
-    # discarded. The variant solver (lifecycle/solver_pi_z_variant.py) and
-    # any other consumer that genuinely needs Pi_z must construct it
-    # locally from (model, disc_config).
+    # Pi_z is not stored on Precompute: the Rouwenhorst-style transition
+    # matrix is reducible at the canonical settings (rho=0.991, n_z=11,
+    # n_stds=3.0) and is off the production hot path (the solver consumes
+    # pcj.eta_nodes; the simulator under initial_z='stationary' uses
+    # _normal_bin_probs). Construction here returns z_grid only; the
+    # transition matrix is discarded. Any consumer that genuinely needs Pi_z
+    # must construct it locally from (model, disc_config).
     z_grid, _ = discretize_income_ar1_mixture(
         rho=model.rho,
         p=model.pz,
@@ -752,13 +750,11 @@ def build_model(base_config, var_config, verbose=True):
         verbose=verbose,
     )
 
-    # Conditional return-block rank-deficiency check. Originally added as the
-    # rtb-as-state drift detector for the legacy nominal model (OPTION-B
-    # failure: rtb in returns + pi as state collapsed Sigma_r_cond's smallest
-    # eigenvalue to ~3e-7). In the real-yields pivot rtb is gone and the
-    # return block is just (xr, xb), but a near-zero eigenvalue here still
-    # signals a misspecified partition or a quadrature path that would
-    # divide by ~0 inside the inner expectation.
+    # Conditional return-block rank-deficiency check. A near-zero eigenvalue
+    # of Sigma_r_cond signals a misspecified partition (e.g. a return variable
+    # that is an exact linear function of the state block, which collapses
+    # the residual covariance) or a quadrature path that would divide by ~0
+    # inside the inner expectation.
     src = parts["Sigma_r_cond"]
     if src.size > 0:
         eig_min = float(np.min(np.linalg.eigvalsh(0.5 * (src + src.T))))
@@ -821,15 +817,15 @@ def build_model(base_config, var_config, verbose=True):
 
     rtb_idx_raw = var_config.get("rtb_index_in_state", None)
     if rtb_idx_raw is None:
-        # Real-yields pivot: there is no rtb axis. The bill is real-risk-free
-        # and pinned to y_1 directly (R_bill_{t+1} = y_1_t). Require y_1 to
-        # live on the state grid so the solver/simulator can read the bill
-        # rate from the current state.
+        # No separate bill-rate axis: the bill is real-risk-free and pinned
+        # to y_1 directly (log R_bill_{t+1} = y_1_t). Require y_1 to live on
+        # the state grid so the solver/simulator can read the bill rate from
+        # the current state.
         if y_1_index_in_state is None:
             raise ValueError(
-                "var_config has rtb_index_in_state=None (real-yields setup) "
-                "but also y_1_index_in_state=None. The real-yields model "
-                "requires y_1 to live on the state grid as the bill anchor."
+                "var_config has rtb_index_in_state=None (bill anchored on y_1) "
+                "but also y_1_index_in_state=None. The model requires y_1 to "
+                "live on the state grid as the bill anchor."
             )
         rtb_index_in_state = None
     else:
@@ -849,9 +845,9 @@ def build_model(base_config, var_config, verbose=True):
     #     mu_eta2 = -(pz / (1 - pz)) * mu_eta1
     #     mu_eps2 = -(pe / (1 - pe)) * mu_eps1
     # The single source of truth lives here in build_model. If a saved bundle's
-    # BASE_CONFIG still carries explicit mu_eta2/mu_eps2 keys (legacy bundles
-    # produced before docs/scans/INCOME_PIPELINE_REVIEW_2026-05-09.md, Fix A),
-    # those keys are silently ignored: the derived values are authoritative.
+    # BASE_CONFIG still carries explicit mu_eta2/mu_eps2 keys (older bundles
+    # did), those keys are silently ignored: the derived values are
+    # authoritative.
     pz_v = float(base_config["pz"])
     mu_eta1_v = float(base_config["mu_eta1"])
     pe_v = float(base_config["pe"])

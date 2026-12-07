@@ -1,15 +1,15 @@
 """Regression test: precompute's eq.(10) constants must come from Sigma_rr.
 
-Locked-in invariant (CCV_RETURN_IMPLEMENT.md §3.1.d):
+Locked-in invariant (see docs/RETURNS.md):
   precompute.sigma2_xr  == model.Sigma_rr[xr, xr]
   precompute.sigma2_xb  == model.Sigma_rr[xb, xb]
   precompute.sigma_xrxb == model.Sigma_rr[xr, xb]
 
-This is the May-2026 patch. Pre-patch, the constants were sourced from
-Sigma_r_cond (the inner-quadrature Cholesky residual), which differs from
-Sigma_rr by the M·Sigma_ss·M' projection — 10x to 90x in this calibration —
-and yields wrong eq.(10) constants. This test guards against any future
-"fix" that reverts the source.
+Sourcing the constants from Sigma_r_cond (the inner-quadrature Cholesky
+residual) instead would be wrong: it differs from Sigma_rr by the
+M·Sigma_ss·M' projection — 10x to 90x in this calibration — and yields wrong
+eq.(10) constants. This test guards against any future "fix" that changes
+the source.
 
 The check is intentionally narrow: it greps the source for the literal
 ``model.Sigma_rr[`` pattern in the precompute eq.(10)-constant block, since
@@ -21,8 +21,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import numpy as np
-import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 PRECOMPUTE = REPO / "lifecycle" / "precompute.py"
@@ -46,8 +44,8 @@ def test_eq10_constants_sourced_from_sigma_rr():
     ]
     for pat in forbidden_patterns:
         assert not pat.search(src), (
-            f"precompute must not source eq.(10) constants from Sigma_r_cond; "
-            f"see CCV_RETURN_IMPLEMENT.md §3.1.d for why"
+            "precompute must not source eq.(10) constants from Sigma_r_cond; "
+            "see CCV_RETURN_IMPLEMENT.md §3.1.d for why"
         )
 
 

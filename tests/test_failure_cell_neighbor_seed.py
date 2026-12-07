@@ -1,13 +1,13 @@
 """Tests for the failed-cell neighbor-seed warm-start fixup.
 
-Three gates:
+Three groups:
 
   V1 (unit). ``_fixup_failed_cells`` correctly gathers the
      nearest-converged-below α at each failed cell and falls back to the
      cold scalar when no converged neighbor exists below in the slice.
   V2 (integration / parity). With ``failure_seed_from_neighbor=False`` the
-     orchestrator's behavior is bit-identical to the pre-handoff baseline
-     (no path goes through the fixup). With ``=True``, no NaN/Inf appear in
+     orchestrator never enters the fixup, so its behavior is unchanged from
+     the solver without the feature. With ``=True``, no NaN/Inf appear in
      policies, and the ``EC_INTERIOR``-cell policies match the False run to
      fp tolerance — the fixup must only touch failed cells.
   V3 (cascade-break demo). Run a small under-budgeted lifecycle solve so
@@ -23,13 +23,12 @@ from pathlib import Path
 
 import jax.numpy as jnp
 import numpy as np
-import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from configs._canonical import BASE_CONFIG, CANONICAL_SOLVER
-from lifecycle.model import DiscretizationConfig, SolverConfig
+from lifecycle.model import DiscretizationConfig
 from lifecycle.precompute import build_model, build_precompute
 from lifecycle.solver import (
     EC_INTERIOR,
@@ -179,8 +178,8 @@ def test_orchestrator_flag_true_finishes_cleanly():
 
 def test_low_wealth_indices_match_closely_across_flag():
     """At low-W cells (well below the failure region), changing the flag
-    should move policies only marginally. Failures concentrate at high W
-    (per docs/scans/NEWTON_FAILURE_ANALYSIS_2026-05-09.md), and the cascade
+    should move policies only marginally. Newton failures concentrate at
+    high W (where the portfolio FOC is flattest), and the cascade
     they cause under flag=False is what produces the largest deltas at the
     high end. Strict fp identity is not achievable because the wealth-grid
     lift interpolates across savings cells that the fixup touches; a small
@@ -214,7 +213,7 @@ def test_cascade_breaks_under_under_budgeted_newton():
     a non-cold α to subsequent ages while flag=False remains stuck on cold
     init.
 
-    Mechanism: under Variant B per-savings warm-start, age t+1's converged
+    Mechanism: under the per-savings-cell warm-start, age t+1's converged
     α-grid seeds age t. With flag=False, failed cells store the cold scalar
     so age t-1's init equals (init_alpha_s, init_alpha_b). With flag=True,
     failed cells inherit a converged neighbor's α, so age t-1's init is no
@@ -231,7 +230,6 @@ def test_cascade_breaks_under_under_budgeted_newton():
     C1, S1, B1, diag1 = run_lifecycle_solver(model, pc, sc_on, verbose=0)
 
     n_fail0 = int(diag0["total_newton_failures"])
-    n_fail1 = int(diag1["total_newton_failures"])
     assert n_fail0 > 0, (
         "Under-budgeted Newton (max_iter=3) registered zero failures; "
         "tighten the config so the cascade-break test has something to "
@@ -240,7 +238,7 @@ def test_cascade_breaks_under_under_budgeted_newton():
     # The fixup edits the warm-start buffer for downstream ages, which
     # changes Newton's starting point at the next age. Newton trajectories
     # therefore diverge across the flag, and per-age failure counts can
-    # change too. We do NOT assert n_fail0 == n_fail1 — the relevant
+    # change too. We do NOT assert equal failure counts — the relevant
     # invariant is that downstream policies move when there are upstream
     # failures, demonstrating the cascade is broken.
     assert not np.array_equal(S0, S1), (

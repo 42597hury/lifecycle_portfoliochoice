@@ -8,10 +8,12 @@ Usage:
 import os
 import matplotlib
 
-# ── MiKTeX path guard ─────────────────────────────────────────────────────────
-_MIKTEX = r"C:\Users\carlh\AppData\Local\Programs\MiKTeX\miktex\bin\x64"
-if os.path.isdir(_MIKTEX) and _MIKTEX not in os.environ.get("PATH", ""):
-    os.environ["PATH"] = _MIKTEX + ";" + os.environ.get("PATH", "")
+# ── TeX on PATH ───────────────────────────────────────────────────────────────
+# Figures use text.usetex, so a TeX installation must be reachable. Set
+# LIFECYCLE_TEX_BIN to the TeX bin directory if it is not already on PATH.
+_TEX_BIN = os.environ.get("LIFECYCLE_TEX_BIN", "")
+if _TEX_BIN and os.path.isdir(_TEX_BIN) and _TEX_BIN not in os.environ.get("PATH", ""):
+    os.environ["PATH"] = _TEX_BIN + os.pathsep + os.environ.get("PATH", "")
 
 # ── canvas dimensions ─────────────────────────────────────────────────────────
 TEXTWIDTH_IN = 6.5        # US Letter, 1in margins

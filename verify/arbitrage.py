@@ -57,13 +57,13 @@ Pass criteria
 - CONCERNING:  max in [1e-6, 1e-4]                (consider Lobatto)
 - FAIL:        max > 1e-4                          (Lobatto required)
 
-The thresholds match the post-pivot Sigma_r_cond rank-drift gate (``1e-5``)
-order of magnitude — anything above ~1e-6 means the cloud is materially
+The thresholds match the Sigma_r_cond rank-drift gate (``1e-5``) order of
+magnitude — anything above ~1e-6 means the cloud is materially
 mis-resolving the tails relative to where solver convergence checks operate.
 
-Real-yields pivot (2026-05-08) note
------------------------------------
-In the new 3-axis (cape, spr, y_1) real-yields model the bill return is
+Bill-leg note
+-------------
+In the 3-axis (cape, spr, y_1) real-yields model the bill return is
 deterministic given the current state: ``R_bill_{t+1} = exp(y_1_t)``, with
 NO shock channel into the bill leg. The cloud is therefore constant across
 both ``k_v`` and ``k_r`` on the bill, and the (R_stock, R_bond) cloud is a
@@ -226,8 +226,8 @@ def _safe_load_config_module(config_path: Path) -> dict:
     and any other assignment (e.g. ``model =``, ``pc =``,
     ``C, S, B, diag = run_lifecycle_solver(...)``) are skipped. This lets us
     extract ``disc_config`` from a runner script
-    (e.g. ``verify/benchmark_bundle_6666.py``) without kicking off the
-    solve, save, or S3 upload that the script does at module top level.
+    (e.g. ``runs/lifecycle_full.py``) without kicking off the
+    solve and save that the script does at module top level.
 
     Returns the resulting namespace dict.
     """
@@ -291,8 +291,8 @@ def _build_gross_cloud_per_state(model, pc) -> tuple[np.ndarray, np.ndarray, np.
     R_bond  : (N_state, n_state_quad, n_ret_quad)
     weights : (n_state_quad, n_ret_quad)  joint quadrature weights, sum to 1
 
-    Identical math to the solver's ``_build_step_log_returns`` (post real-
-    yields pivot, 2026-05-08): the bill is real-risk-free with
+    Identical math to the solver's ``_build_step_log_returns``: the bill is
+    real-risk-free with
       - R_bill[i_s, k_v, k_r] = exp(state_grid[i_s, y_1_idx])
         (constant across k_v AND k_r — no innovation enters the bill leg)
       - R_stock = R_bill * exp(log_x_s)
@@ -306,14 +306,11 @@ def _build_gross_cloud_per_state(model, pc) -> tuple[np.ndarray, np.ndarray, np.
     A_r = np.asarray(pc.A_r, dtype=np.float64)                        # (n_ret, n_state)
     M_v_nodes = np.asarray(pc.M_v_nodes, dtype=np.float64)           # (n_state_quad, n_ret)
     ret_nodes = np.asarray(pc.ret_nodes, dtype=np.float64)           # (n_ret_quad, n_ret)
-    Phi_0 = np.asarray(model.Phi_0_state, dtype=np.float64)          # (n_state,)
-    Phi_11 = np.asarray(model.Phi_11, dtype=np.float64)              # (n_state, n_state)
-    v_nodes = np.asarray(pc.v_nodes, dtype=np.float64)               # (n_state_quad, n_state)
 
     y_1_idx = model.y_1_index_in_state
     if y_1_idx is None:
         raise RuntimeError(
-            "model.y_1_index_in_state is None — the real-yields pivot requires "
+            "model.y_1_index_in_state is None — the real-yields model requires "
             "y_1 to be a state-grid axis for the diagnostic bill leg."
         )
     y_1_idx = int(y_1_idx)
@@ -325,14 +322,6 @@ def _build_gross_cloud_per_state(model, pc) -> tuple[np.ndarray, np.ndarray, np.
     base_mu_r = const_r[None, :] + state_grid @ A_r.T                # (N_state, n_ret)
     mu_r_per = base_mu_r[:, None, :] + M_v_nodes[None, :, :]         # (N_state, n_state_quad, n_ret)
 
-    # s_next[i_s, k_v, :] = Phi_0 + Phi_11 @ s_t + v[k_v] -- still computed for
-    # any caller that wants to inspect the next-period state, but the bill no
-    # longer reads from s_next: it's deterministic in the CURRENT state's y_1.
-    s_next = (
-        Phi_0[None, None, :]
-        + state_grid[:, None, :] @ Phi_11.T[None, :, :]
-        + v_nodes[None, :, :]
-    )                                                                # (N_state, n_state_quad, n_state)
 
     # Real-yields bill: log_R_bill = state_grid[i_s, y_1_idx] (constant across
     # k_v AND k_r). Broadcast to (N_state, n_state_quad, 1) so callers don't
@@ -431,7 +420,7 @@ def _convex_hull_arbitrage_gap(
         chunk_min = proj.min(axis=1)                                  # (N_state, n_a)
         chunk_max = chunk_min.max(axis=1)                             # (N_state,)
         gap = np.maximum(gap, chunk_max)
-    # Clip at zero per main's definition: "gap" is positive iff origin
+    # Clip at zero by definition: "gap" is positive iff origin
     # strictly outside hull; a small negative value just means origin is
     # comfortably inside (no arbitrage).
     return np.maximum(gap, 0.0)
@@ -586,7 +575,7 @@ def main() -> int:
           f"at i_s={worst_dom['argmax_state_idx']}", flush=True)
 
     print("\n" + "-" * 70, flush=True)
-    print(f"Convex-hull arbitrage (separating direction in (X_s, X_b))", flush=True)
+    print("Convex-hull arbitrage (separating direction in (X_s, X_b))", flush=True)
     print("-" * 70, flush=True)
     print(
         f"  max_gap={hull_summary['max_gap']:+.3e}  "

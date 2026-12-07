@@ -1,13 +1,11 @@
-"""Phase 6 of the real-yields pivot: end-to-end smoke.
+"""End-to-end smoke test of the full pipeline on the 3-axis state.
 
 For each of System 1 / System 2 / Full System: build precompute, run the
 lifecycle solver to convergence on a tiny config, save the bundle, reload
-it, and verify the policies are finite and within sensible bounds. This
-is the per-handoff Phase 2/Phase 6 acceptance smoke.
+it, and verify the policies are finite and within sensible bounds.
 """
 from __future__ import annotations
 
-import json
 from pathlib import Path
 import sys
 
@@ -45,14 +43,14 @@ def _real_dataset_ready(path: Path) -> bool:
 pytestmark = pytest.mark.skipif(
     not _real_dataset_ready(CSV_PATH),
     reason=(
-        "real-yields VAR dataset (cape/spr/y_1/xr/xb) not yet committed at "
+        "requires data/var_dataset.csv with columns cape/spr/y_1/xr/xb at "
         f"{CSV_PATH}"
     ),
 )
 
 
 def _smoke_disc_template():
-    """3-axis (cape, spr, y_1) tiny-smoke template per the pivot handoff."""
+    """3-axis (cape, spr, y_1) tiny-smoke template."""
     return DiscretizationConfig(
         n_wealth=20,
         wealth_min=0.13,

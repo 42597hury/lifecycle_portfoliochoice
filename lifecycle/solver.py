@@ -1,16 +1,17 @@
 """solver.py — JAX-pure lifecycle backward induction (EGM + 2D Newton).
 
 Canonical model only:
-  - Finite horizon, three assets (bills, stocks, nominal bonds).
+  - Finite horizon, three assets (real bill, stocks, long bonds).
   - CCV log-wealth dynamics (``r_p`` per Campbell-Viceira w8566 eq.10).
   - Shifted-bequest (luxury form, De Nardi 2004; Catherine 2025 normalisation).
   - Unconstrained portfolio (no simplex projection, no leverage caps).
   - Linear interpolation everywhere (no PCHIP).
-  - ``n_state in {1, 2, 3}`` post real-yields pivot. The bill is real-risk-
-    free: ``log_R_bill_{t+1} = state_t[y_1_idx]`` is read off the CURRENT-
-    period state at ``model.y_1_index_in_state`` (deterministic given s_t,
-    no dependence on the next-period innovation). The return block is
-    (xr, xb), still integrated via the (k_v, k_r) joint quadrature.
+  - ``n_state in {1, 2, 3}`` (full state vector (cape, spr, y_1), or an
+    ablation subset). The bill is real-risk-free:
+    ``log_R_bill_{t+1} = state_t[y_1_idx]`` is read off the CURRENT-period
+    state at ``model.y_1_index_in_state`` (deterministic given s_t, no
+    dependence on the next-period innovation). The return block is the
+    excess returns (xr, xb), integrated via the (k_v, k_r) joint quadrature.
 
 Public entrypoint:
     run_lifecycle_solver(model, pc, solver_config, n_s_points, verbose, solve_control)
@@ -485,8 +486,7 @@ def bequest_mu_and_mup(W, A, gamma, b_bar, delta):
     """Shifted-bequest marginal utility and its W-derivative.
 
     Under CCV log-wealth dynamics ``W = s * exp(r_p)`` is strictly positive,
-    so we compute through without a bankruptcy clamp. The Numba reference at
-    canonical (CCV) settings takes the same unguarded path.
+    so we compute through without a bankruptcy clamp.
     """
     C_bar = W / A + delta
     mu = b_bar * C_bar ** (-gamma) / A
@@ -964,12 +964,12 @@ def _build_step_log_returns(state_grid_i, M_v_nodes, ret_nodes,
                              const_r, A_r, y_1_idx, xr_pos, xb_pos):
     """Per-i_s log-return scenario tensors of shape ``(n_state_quad, n_ret_quad)``.
 
-    Real-yields pivot:
+    Bill and excess-return legs:
       - ``log_R_bill_{t+1} = state_grid_i[y_1_idx]`` — DETERMINISTIC given
         the current state, broadcast to ``(n_state_quad, n_ret_quad)`` so
-        the FOC kernel signatures stay unchanged. The bill no longer
-        depends on the next-period state innovation v_{t+1}, so this
-        function does not need ``s_next``.
+        the FOC kernels see one tensor shape for all three legs. The bill
+        does not depend on the next-period state innovation v_{t+1}, so
+        this function does not need ``s_next``.
       - ``log_x_s = mu_xs(s_i, v) + res_xs[k_r]`` and ``log_x_b`` similarly:
         excess log returns over the bill, carrying both the state-
         innovation (k_v) and residual (k_r) shocks.
@@ -1555,7 +1555,7 @@ def _solve_retirement_at_cell(
     # Hoisted out of the FOC so the Newton inner loop sees only dynamic_slice
     # reads instead of a 4-axis advanced gather. j_corners_i: (n_state_quad, n_corners).
     # Cast to gather_dtype here lets XLA fuse the gather + dtype convert into a
-    # single load (verify in HLO at gate 3). Storage of c_next stays fp64.
+    # single load (visible in the HLO dump). Storage of c_next stays fp64.
     c_corners_at_z = c_next[z_idx, j_corners_i, :]   # (n_state_quad, n_corners, n_w)
     c_corners_at_z = _cast_for_gather(c_corners_at_z, gather_dtype)
 
@@ -1633,7 +1633,7 @@ def _solve_working_at_cell(
     # 2**n_state; under vmap this batches to (n_cells, ...). At n_state=3 the
     # per-cell footprint is ~3MB before fusion (real-yields headline).
     # Cast to gather_dtype lets XLA fuse the gather + transpose + dtype convert
-    # into a single load chain (verify in HLO at gate 3). c_next storage stays fp64.
+    # into a single load chain (visible in the HLO dump). c_next storage stays fp64.
     c_corners = c_next[:, j_corners_i, :]                 # (n_z, n_state_quad, n_corners, n_w)
     c_corners_T = jnp.transpose(c_corners, (1, 0, 2, 3))  # (n_state_quad, n_z, n_corners, n_w)
     c_corners_T = _cast_for_gather(c_corners_T, gather_dtype)
@@ -1690,10 +1690,10 @@ def _all_is_log_returns_numpy(pcj):
     shipping to devices. Mirrors `_build_step_log_returns` but vectorised over
     all source states.
 
-    Real-yields pivot: log_R_bill[i_s, :, :] = state_grid[i_s, y_1_idx]
-    (deterministic given current state) — broadcast across both the k_v and
-    k_r axes to shape (N_state, n_state_quad, n_ret_quad). The state-
-    transition tensor s_next is no longer needed for the bill leg.
+    log_R_bill[i_s, :, :] = state_grid[i_s, y_1_idx] (deterministic given
+    the current state) — broadcast across both the k_v and k_r axes to shape
+    (N_state, n_state_quad, n_ret_quad). The state-transition tensor s_next
+    is not needed for the bill leg.
     """
     state_grid_np = np.asarray(pcj.state_grid, dtype=float)
     const_r_np = np.asarray(pcj.const_r, dtype=float)
@@ -2771,7 +2771,7 @@ def _fixup_failed_cells(as_grid, ab_grid, ec_grid, init_a_s, init_a_b):
     ``(n_z, N_state)`` for non-terminal kernels, ``(N_state,)`` for the
     terminal kernel.
 
-    Why this exists: under per-savings backward-age warm-start (Variant B),
+    Why this exists: under the per-savings backward-age warm start,
     age ``t+1``'s converged α-grid seeds age ``t``'s Newton init at the same
     cell. Failed cells store the cold scalar (line search exhausted before
     any halving was accepted) — propagating that scalar to age ``t-1`` re-
@@ -2850,7 +2850,7 @@ def run_lifecycle_solver(
         n_dev_log = len(jax.devices())
         pattern = "vmap-only (single-device)" if n_dev_log == 1 else f"pmap+vmap ({n_dev_log} devices)"
         print(f"\n{'='*70}")
-        print(f"LIFECYCLE PORTFOLIO SOLVER  (JAX, EGM + 2D Newton)")
+        print("LIFECYCLE PORTFOLIO SOLVER  (JAX, EGM + 2D Newton)")
         print(f"  Devices: {jax.devices()}")
         print(f"  Cell-batching pattern: {pattern}")
         print(f"  Solver: {solver_config}")
@@ -2904,7 +2904,6 @@ def run_lifecycle_solver(
     solved_age_mask = np.zeros(n_age, dtype=bool)
 
     # ---- Per-age diagnostics (post-hoc only) ----
-    age_max_foc = np.zeros(n_age)
     age_newton_fail = np.zeros(n_age, dtype=np.int64)
 
     # Per-age Newton-iter / backtrack-iter counts, one entry per (cell, savings).
@@ -2990,11 +2989,11 @@ def run_lifecycle_solver(
 
     i_z_med = n_z // 2
     # Pick per-axis midpoints, not the flat-index midpoint. For a state
-    # grid of shape (n0, n1, n2, n3) (e.g. (6,6,6,6)), N_state // 2 unravels
-    # to (n0//2, 0, 0, 0) in C-order — which means cy at center but spr/rtb/
-    # y_1 pinned to axis index 0 (extreme tail). The probe values were then
-    # corner-cell readings, not state-grid-center readings, masking the
-    # correct mean-state economics under noisy tail-cell extremes.
+    # grid of shape (n0, n1, n2) (e.g. (5,5,5)), N_state // 2 unravels
+    # to (n0//2, 0, 0) in C-order — which means cape at center but spr and
+    # y_1 pinned to axis index 0 (extreme tail). Probe values read there
+    # would be corner-cell readings, not state-grid-center readings, and
+    # would mask the mean-state economics under noisy tail-cell extremes.
     state_axis_sizes = tuple(g.shape[0] for g in pc.state_bracket_grids)
     mid_per_axis = tuple(n // 2 for n in state_axis_sizes)
     i_s_med = int(np.ravel_multi_index(mid_per_axis, state_axis_sizes))
@@ -3024,7 +3023,7 @@ def run_lifecycle_solver(
         S_list[-1] = jnp.broadcast_to(s_T[None, :, :], (n_z, N_state, n_w))
         B_list[-1] = jnp.broadcast_to(b_T[None, :, :], (n_z, N_state, n_w))
         # Replace failed cells' stored α with a converged neighbor's α before
-        # threading the per-savings buffer to the next age's Variant B init.
+        # threading the per-savings buffer to the next age's warm start.
         # Acts on the (N_state, n_savings) terminal output; broadcast across
         # z afterward (terminal is z-invariant).
         if sc.failure_seed_from_neighbor:
@@ -3078,8 +3077,8 @@ def run_lifecycle_solver(
     # passing constant (n_z, N_state, n_savings) arrays so the kernel trace is
     # identical regardless of the toggle. The same constants are used as the
     # fallback when ``as_grid_prev is None`` after a checkpoint resume — the
-    # transition age pays one cold solve, then Variant B kicks back in from
-    # the next age (which sees a freshly-computed ``as_grid_prev``).
+    # transition age pays one cold solve, then the per-savings warm start
+    # resumes from the next age (which sees a freshly-computed ``as_grid_prev``).
     init_arr_shape = (n_z, N_state, n_savings)
     cold_init_a_s_arr = jnp.full(init_arr_shape, sc.init_alpha_s, dtype=jnp.float64)
     cold_init_a_b_arr = jnp.full(init_arr_shape, sc.init_alpha_b, dtype=jnp.float64)
@@ -3145,7 +3144,7 @@ def run_lifecycle_solver(
             B_list[t] = b_t
             # Replace failed cells' stored α with a converged neighbor's α
             # before threading the per-savings buffer to the next age's
-            # Variant B init. The wealth-grid policies (C/S/B) are NOT
+            # warm start. The wealth-grid policies (C/S/B) are NOT
             # touched — only the warm-start source is fixed up.
             if sc.failure_seed_from_neighbor:
                 as_grid_t, ab_grid_t = _fixup_failed_cells(
@@ -3193,7 +3192,7 @@ def run_lifecycle_solver(
                     checkpoint_save_count += 1
                     diag = _build_diagnostics(
                         solved_age_mask=solved_age_mask, ages=ages,
-                        age_max_foc=age_max_foc, age_newton_fail=age_newton_fail,
+                        age_newton_fail=age_newton_fail,
                         solver_config=solver_config, disc_config=pc.disc_config,
                         solve_control=solve_control, solve_status="checkpoint",
                         wall_time_sec=time.time() - t_start,
@@ -3203,8 +3202,9 @@ def run_lifecycle_solver(
                     )
                     # Histograms also at periodic checkpoints, so partial
                     # bundles carry max_iter calibration data even when the
-                    # run is interrupted before the post-loop aggregator at
-                    # line 2784 can run. ~1ms cost per checkpoint.
+                    # run is interrupted before the post-loop
+                    # ``_build_iter_histograms`` call can run. ~1ms cost per
+                    # checkpoint.
                     ni_diag_ck, nb_diag_ck = _build_iter_histograms(
                         newton_iter_per_age, backtrack_iter_per_age, ages, solved_age_mask,
                     )
@@ -3244,7 +3244,7 @@ def run_lifecycle_solver(
 
     diag_kwargs = dict(
         solved_age_mask=solved_age_mask, ages=ages,
-        age_max_foc=age_max_foc, age_newton_fail=age_newton_fail,
+        age_newton_fail=age_newton_fail,
         solver_config=solver_config, disc_config=pc.disc_config,
         solve_control=solve_control, solve_status=solve_status,
         wall_time_sec=total,
@@ -3300,7 +3300,7 @@ def run_lifecycle_solver(
         inf_s = int(np.isinf(S_eval).sum())
         inf_b = int(np.isinf(B_eval).sum())
         if nan_c + nan_s + nan_b + inf_c + inf_s + inf_b == 0:
-            print(f"  Policy sanity: PASS  (no NaN/Inf in solved ages)")
+            print("  Policy sanity: PASS  (no NaN/Inf in solved ages)")
         else:
             print(f"  Policy sanity: NaN(C={nan_c} S={nan_s} B={nan_b}) Inf(C={inf_c} S={inf_s} B={inf_b})")
         print(f"  alpha_s range: [{S_eval.min():.3f}, {S_eval.max():.3f}]")
@@ -3383,7 +3383,7 @@ def _build_iter_histograms(newton_iter_per_age, backtrack_iter_per_age,
 
 
 def _build_diagnostics(
-    *, solved_age_mask, ages, age_max_foc, age_newton_fail,
+    *, solved_age_mask, ages, age_newton_fail,
     solver_config, disc_config, solve_control,
     solve_status, wall_time_sec, checkpoint_save_count, checkpoint_path,
     pc=None,
@@ -3395,10 +3395,8 @@ def _build_diagnostics(
     is_partial = solve_status != "complete" or solved_idx.size != len(ages)
 
     diagnostics = {
-        "age_max_foc": age_max_foc.copy(),
         "age_newton_fail": age_newton_fail.copy(),
         "total_newton_failures": int(age_newton_fail.sum()),
-        "worst_foc_resid": float(age_max_foc.max()) if age_max_foc.size else 0.0,
         "solver_config": solver_config,
         "disc_config": disc_config,
         "solve_control": solve_control,

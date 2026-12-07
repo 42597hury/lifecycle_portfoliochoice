@@ -1,17 +1,16 @@
 """Income mixture normalization regression tests.
 
-Locks in the zero-mean invariants surfaced by Fix A in
-docs/scans/INCOME_PIPELINE_REVIEW_2026-05-09.md:
+Locks in the zero-mean invariants of the two-component income mixtures:
 
   E[eta] = E[eps] = 0   <=>   mu_eta2 = -(pz/(1-pz)) * mu_eta1
                               mu_eps2 = -(pe/(1-pe)) * mu_eps1
 
 Three test classes:
   1. Property-based: across a parameter grid, the eta and eps Judd quadratures
-     have empirical mean within 1e-12 of zero. Garbage `mu_eta2`/`mu_eps2`
-     fields on the model NamedTuple WERE silently overridden by the
-     pre-Fix-A quadrature; after Fix A those stored values are authoritative
-     and must come from `build_model`.
+     have empirical mean within 1e-12 of zero. The quadratures read
+     `mu_eta2`/`mu_eps2` directly from the model NamedTuple (they do not
+     re-derive them), so those stored values are authoritative and must
+     come from `build_model`.
   2. build_model derivation: after `build_model(base_config, var_config)`,
      `model.mu_eta2 == -(pz/(1-pz)) * mu_eta1` and the analogous identity
      for `mu_eps2` hold to machine epsilon.
@@ -123,7 +122,7 @@ _BUILD_MODEL_GRID = [
 def test_build_model_derives_mu2_from_zero_mean(pz, mu_eta1, pe, mu_eps1):
     """After build_model, model.mu_eta2 and model.mu_eps2 equal the
     zero-mean-implied values to machine epsilon. The model field is the
-    single source of truth (Fix A in INCOME_PIPELINE_REVIEW_2026-05-09)."""
+    single source of truth for the component-2 means."""
     from lifecycle.var import build_real_full_var_config_hardcoded
 
     base_config = {
@@ -159,8 +158,8 @@ def test_build_model_derives_mu2_from_zero_mean(pz, mu_eta1, pe, mu_eps1):
 def test_build_model_ignores_legacy_mu2_keys():
     """build_model must silently ignore explicit mu_eta2 / mu_eps2 keys in
     base_config (legacy-bundle compatibility) and ALWAYS use the derived
-    values. Regression for the HIGH-1 silent-override hazard documented in
-    INCOME_PIPELINE_REVIEW_2026-05-09."""
+    values. Guards against a config-supplied mu_*2 silently overriding the
+    zero-mean constraint."""
     from lifecycle.var import build_real_full_var_config_hardcoded
 
     pz, mu_eta1 = 0.176, -0.524
@@ -192,7 +191,7 @@ def test_build_model_ignores_legacy_mu2_keys():
 # -----------------------------------------------------------------------------
 def test_canonical_model_zero_mean():
     """Regression on the canonical. Locks in that BASE_CONFIG + build_model
-    yields the income process Fix A intends."""
+    yields a zero-mean income process."""
     from configs._canonical import BASE_CONFIG
     from lifecycle.var import build_real_full_var_config_hardcoded
 

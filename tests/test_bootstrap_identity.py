@@ -25,7 +25,6 @@ if str(DATA) not in sys.path:
 
 from lifecycle.bootstrap.donor_panel import build_donor_panel  # noqa: E402
 from lifecycle.bootstrap.pipeline import (  # noqa: E402
-    STATE_INDICES,
     XB_INDEX_IN_FINAL,
     _per_lambda_block,
     clm_return_from_yield_pairs_arr,

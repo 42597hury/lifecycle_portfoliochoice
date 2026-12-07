@@ -243,7 +243,7 @@ at a smaller minimum (1e-8 vs 1e-4).
 interpolation** with binary search (`fast_interp_1d`). Beyond grid boundaries,
 **linear extrapolation** uses the nearest-interval slope. This can cause
 instability at the upper boundary if wealth exceeds 750 AWI units —
-a known issue flagged in TODO.md.
+a known limitation.
 
 ---
 

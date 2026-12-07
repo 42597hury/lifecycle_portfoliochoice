@@ -249,7 +249,7 @@ The annuity factor uses a linearly interpolated real term structure:
 `A = Σ_{k=1}^{b_bar} (1 + y(k))^{-k}` where `y(k) = y_1 + spr*(k-1)/(b_bar-1)`,
 with `y_1` the real 1-year yield (the VAR state variable that also anchors the bill
 rate) and `spr = y_10_real - y_1` the real 10yr-minus-1yr spread (another VAR state
-variable). This is consistent with the real-yields pivot and produces a term structure
+variable). This is consistent with the real-yield construction and produces a term structure
 that spans from `y_1` at k=1 to `y_1 + spr` at k=b_bar. This choice is **not yet settled**.
 
 Catherine's paper uses zero-coupon bond prices P_{kt} for each maturity k
@@ -802,8 +802,7 @@ off-by-one error that added `S(40) = 1` (the trivial probability of being alive
 at 40) to the curtate expectation sum, inflating LE by exactly 1.0 year. The
 fix ensures survival is updated *before* accumulation (see the current loop
 body in [mortality.py:194–200](mortality.py#L194-L200)). This caused all
-calibrated χ values to be ~9% too high. See `MORTALITY_LE_FIX_HANDOFF.md` for
-full derivation.
+calibrated χ values to be ~9% too high.
 
 #### 5.3.1 SSA Life Table Integrity
 

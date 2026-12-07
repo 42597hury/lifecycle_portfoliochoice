@@ -39,20 +39,21 @@ def _atomic_replace(tmp_path: Path, final_path: Path) -> None:
     os.replace(str(tmp_path), str(final_path))
 
 
-def _atomic_savez_compressed(final_path: Path, **arrays: np.ndarray) -> None:
-    """np.savez_compressed wrapper with atomic rename via .tmp sibling.
+def _atomic_write(final_path: Path, write) -> None:
+    """Write ``final_path`` atomically: ``write(file_object)`` fills a ``.tmp``
+    sibling, which is fsynced and then renamed over the final path, so a crash
+    mid-write never leaves a truncated file under the final name.
 
-    np.savez_compressed auto-appends ``.npz`` when given a path that doesn't
-    end in ``.npz``; we route the write through a file object so the
-    actual temp filename stays exactly ``<final>.npz.tmp`` (no second
-    extension), then os.replace into final_path.
+    The writer receives an open binary file object rather than a path so that
+    ``np.save``/``np.savez`` do not append their own ``.npy``/``.npz`` suffix
+    to the temporary name.
     """
     tmp = final_path.with_suffix(final_path.suffix + ".tmp")
     if tmp.exists():
         tmp.unlink()
     try:
         with tmp.open("wb") as f:
-            np.savez_compressed(f, **arrays)
+            write(f)
             f.flush()
             try:
                 os.fsync(f.fileno())
@@ -66,80 +67,22 @@ def _atomic_savez_compressed(final_path: Path, **arrays: np.ndarray) -> None:
                 pass
         raise
     _atomic_replace(tmp, final_path)
+
+
+def _atomic_savez_compressed(final_path: Path, **arrays: np.ndarray) -> None:
+    _atomic_write(final_path, lambda f: np.savez_compressed(f, **arrays))
 
 
 def _atomic_savez(final_path: Path, **arrays: np.ndarray) -> None:
-    """np.savez (uncompressed) wrapper with atomic rename via .tmp sibling."""
-    tmp = final_path.with_suffix(final_path.suffix + ".tmp")
-    if tmp.exists():
-        tmp.unlink()
-    try:
-        with tmp.open("wb") as f:
-            np.savez(f, **arrays)
-            f.flush()
-            try:
-                os.fsync(f.fileno())
-            except OSError:
-                pass
-    except BaseException:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
-        raise
-    _atomic_replace(tmp, final_path)
+    _atomic_write(final_path, lambda f: np.savez(f, **arrays))
 
 
 def _atomic_save(final_path: Path, arr: np.ndarray) -> None:
-    """np.save wrapper with atomic rename via .tmp sibling.
-
-    np.save would normally append ``.npy`` to a path that doesn't end in
-    ``.npy``; we want the temp file to NOT be confused with the final
-    .npy, so we route np.save through a file object opened on the tmp
-    path (file-object mode skips the auto-suffix logic).
-    """
-    tmp = final_path.with_suffix(final_path.suffix + ".tmp")
-    if tmp.exists():
-        tmp.unlink()
-    try:
-        with tmp.open("wb") as f:
-            np.save(f, arr, allow_pickle=False)
-            f.flush()
-            try:
-                os.fsync(f.fileno())
-            except OSError:
-                pass
-    except BaseException:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
-        raise
-    _atomic_replace(tmp, final_path)
+    _atomic_write(final_path, lambda f: np.save(f, arr, allow_pickle=False))
 
 
 def _atomic_write_bytes(final_path: Path, data: bytes) -> None:
-    tmp = final_path.with_suffix(final_path.suffix + ".tmp")
-    if tmp.exists():
-        tmp.unlink()
-    try:
-        with tmp.open("wb") as f:
-            f.write(data)
-            f.flush()
-            try:
-                os.fsync(f.fileno())
-            except OSError:
-                pass
-    except BaseException:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
-        raise
-    _atomic_replace(tmp, final_path)
+    _atomic_write(final_path, lambda f: f.write(data))
 
 
 def _atomic_write_text(final_path: Path, text: str, encoding: str = "utf-8") -> None:
@@ -396,35 +339,6 @@ def load_policy_bundle(
         with meta_path.open("r", encoding="utf-8") as f:
             metadata = json.load(f)
 
-    # State-ordering guard: warn if the bundle was produced under a different
-    # state_indices than the current lifecycle.var default.  Prevents silent
-    # column mislabelling when an old (y_1, spr, cy) bundle is loaded after the
-    # 2026-04-30 reorder default to (cy, spr, y_1).
-    try:
-        from lifecycle.var import build_nominal_system1_var_config as _bn
-        import inspect as _inspect
-        _default_state_indices = list(
-            _inspect.signature(_bn).parameters["state_indices"].default
-        )
-        _bundle_var_cfg = (
-            metadata.get("run_config", {}).get("var_config", {}) if metadata else {}
-        )
-        _bundle_state_indices = _bundle_var_cfg.get("state_indices")
-        if (
-            _bundle_state_indices is not None
-            and list(_bundle_state_indices) != _default_state_indices
-        ):
-            warnings.warn(
-                f"Bundle '{bundle.name}' was solved with state_indices="
-                f"{list(_bundle_state_indices)}, but the current lifecycle.var default is "
-                f"{_default_state_indices}. The bundle's state_grid columns are in "
-                f"the OLD order; do not mix with arrays from a freshly-built "
-                f"Precompute under the current default. Re-solve to migrate."
-            )
-    except Exception:
-        # Guard is advisory; never block a load on an inspection failure.
-        pass
-
     return C_mat, S_mat, B_mat, diagnostics, metadata
 
 
@@ -457,7 +371,7 @@ def save_sim_data(
     sim_data
         Dict returned by ``simulate_lifecycle()``.
     label
-        Human-readable name, e.g. ``"baseline"`` or ``"high dp + high yield"``.
+        Human-readable name, e.g. ``"baseline"`` or ``"high cape + high yield"``.
     sim_config
         Simulation configuration snapshot (seed, n_simulations, etc.).
     overwrite

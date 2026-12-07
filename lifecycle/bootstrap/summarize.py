@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .pipeline import OMEGA_FIELDS, PHI_FIELDS, VAR_NAMES, Z_BAR_FIELDS
+from .pipeline import OMEGA_FIELDS, PHI_FIELDS, Z_BAR_FIELDS
 
 _PHI_NAMES = tuple(name for name, _, _ in PHI_FIELDS)
 _Z_BAR_NAMES = tuple(name for name, _ in Z_BAR_FIELDS)

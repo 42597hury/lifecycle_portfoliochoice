@@ -1,0 +1,47 @@
+[project]
+name = "lifecycle-portfolio-choice"
+version = "1.0.0"
+description = "Life-cycle portfolio choice with real term premia: VAR return dynamics and a JAX dynamic-programming solver (MSc thesis, Stockholm School of Economics, 2026)"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Hugo Ryberg" }]
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "scipy",
+    "pandas",
+    "jax>=0.4.30",
+    "matplotlib",
+    "openpyxl",
+    "xlrd",
+]
+
+[project.optional-dependencies]
+gpu = ["jax[cuda12]>=0.4.30"]
+dev = ["pytest", "ruff"]
+
+[project.urls]
+Repository = "https://github.com/42597hury/lifecycle_portfoliochoice"
+Thesis = "https://github.com/42597hury/lifecycle_portfoliochoice/blob/thesis/paper/Ryberg_2026_Real_Term_Premia_in_Life-Cycle_Portfolio_Choice.pdf"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["lifecycle", "lifecycle.bootstrap", "configs"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = [".git", "saved_runs", "figures", "analysis", "runs", "verify", "docs"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+extend-exclude = ["saved_runs", "paper", "figures/out"]
+
+[tool.ruff.lint]
+# Correctness checks (pyflakes). Import order and line layout follow the
+# author's style and are not enforced.
+select = ["F"]

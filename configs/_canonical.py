@@ -1,9 +1,8 @@
 """Canonical production config — single source of truth.
 
-Every other config in `configs/` (the sweep cells in `sweep_main/` and the
-dev/smoke configs) imports the exports below and overrides only the
-fields it intentionally varies. Dialing the canonical here propagates to
-every cell on the next regen / next solve.
+Every other config and script imports the exports below and overrides only
+the fields it intentionally varies, so a change here propagates to every
+downstream solve.
 
 Exports:
   - PREDICTABILITY_SYSTEM
@@ -12,13 +11,15 @@ Exports:
   - CANONICAL_DISC       (DiscretizationConfig — discretization)
   - CANONICAL_SOLVER     (SolverConfig — numerical solver)
 
-Real-yields pivot (2026-05-08):
-  The 4-axis nominal model (System I/II/III/IV on rtb-as-state) has been
-  retired. The new canonical is the 3-axis real-yields Full System with
-  state vector (cape, spr, y_1). System 1 / System 2 ablations select a
-  subset of axes via configs.predictability_ablation.
+Model summary:
+  The headline ("Full System") model has a 3-axis financial state vector
+  (cape, spr, y_1) and a 2-element excess-return block (xr, xb). The real
+  bill is conditionally risk-free with log return y_1. System 1 / System 2
+  ablations select a subset of the state axes via
+  lifecycle.predictability_ablation.
 
-See `docs/CONFIG.md` for the rationale behind every value.
+The rationale for each value is given in the comments next to it; see
+docs/DESIGN.md and docs/STATE_SPACE.md for the surrounding methodology.
 """
 
 from lifecycle.model import DiscretizationConfig, SolverConfig, SolveControl
@@ -29,22 +30,20 @@ PREDICTABILITY_SYSTEM = "full"
 # --- Financial VAR data source ------------------------------------------------
 # TERM_PREMIUM_THETA selects a yield-stage term-premium scaling dataset:
 #   None -> active empirical baseline, data/var_dataset.csv
-#   0.0  -> no estimated long-yield residual
+#   0.0  -> no estimated long-yield residual (expectations hypothesis holds)
 #   1.0  -> full selected long-yield residual
 #
-# TERM_PREMIUM_DATASET selects which family of theta datasets is used:
-#   "ar1_real"    -> data/term_premium_scaling/...
-#   "ccv_nominal" -> data/ccv_nominal_yield_scaling/...
-#
-# The theta datasets are built by either:
-#   python data/build_var_dataset_term_premium_scale.py
-#   python data/build_var_dataset_ccv_nominal_yield_theta.py
+# TERM_PREMIUM_DATASET names the dataset family. The shipped family is
+# "real_eh_lambda" (data/real_eh_lambda_scaling/, built by
+# data/build_var_dataset_real_eh_lambda.py; see docs/RETURNS.md). The
+# "ar1_real" and "ccv_nominal" branches in resolve_var_csv_path() point at
+# earlier dataset families whose builders are not part of this repository.
 TERM_PREMIUM_THETA = 1.0
 TERM_PREMIUM_DATASET = "real_eh_lambda"
 
 
 def term_premium_theta_label(theta: float) -> str:
-    """File-safe theta label matching data/build_var_dataset_term_premium_scale.py."""
+    """File-safe theta label, e.g. 1.0 -> "1p00", -0.5 -> "m0p50" (matches the dataset builders)."""
     return f"{float(theta):.2f}".replace("-", "m").replace(".", "p")
 
 
@@ -83,8 +82,9 @@ def prepare_canonical_predictability_system(
     """Build the VAR/discretization bundle for the configured theta dataset."""
     from lifecycle.predictability_ablation import prepare_predictability_system
 
-    # EH coherence: the ccv_nominal theta=0 construction implies E_t[xb]=0 in
-    # population, so the final VAR must impose Phi[xb,:]=0 and z_bar[xb]=0.
+    # EH coherence: a theta=0 (lambda=0) dataset is constructed so that
+    # E_t[xb]=0 in population, so the final VAR must impose Phi[xb,:]=0 and
+    # z_bar[xb]=0.
     # Inject estimation="restricted_eh" unless the caller has already set it.
     resolved_kwargs = dict(builder_kwargs or {})
     if (
@@ -126,10 +126,10 @@ pe = 0.044
 #   mu_eta2 = -(pz / (1 - pz)) * mu_eta1
 #   mu_eps2 = -(pe / (1 - pe)) * mu_eps1
 # Both are derived inside `lifecycle.precompute.build_model` and stored on the
-# resulting `LifecyclePortfolioModel` as the authoritative source of truth
-# (see docs/scans/INCOME_PIPELINE_REVIEW_2026-05-09.md, Fix A). They are
-# intentionally absent from BASE_CONFIG so callers cannot accidentally pin a
-# value that would silently violate the zero-mean constraint.
+# resulting `LifecyclePortfolioModel` as the authoritative source of truth.
+# They are intentionally absent from BASE_CONFIG so callers cannot
+# accidentally pin a value that would silently violate the zero-mean
+# constraint.
 BASE_CONFIG = {
     "beta": beta, "gamma": gamma, "b_bar": b_bar,
     "start_age": start_age, "retire_age": retire_age, "terminal_age": terminal_age,
@@ -150,26 +150,25 @@ BASE_CONFIG = {
 #   Axis 1 = spr   (term spread)
 #   Axis 2 = y_1   (real bill yield; bond-return refinement target, K-bump)
 #
-# wealth_min knobs: lifecycle and infinite-horizon paths use different floors
-#   until the IH outer-loop lift-kink instability is structurally fixed.
-#   See docs/handoff/HANDOFF_IH_LIFT_KINK_STRUCTURAL_FIX.md for the issue and
-#   the eventual unification plan. Lifecycle keeps wealth_min=0.01 (canonical;
-#   see the wealth_min comment further below for why this is load-bearing for
-#   the Path B constrained-corner clamp + SCF-mass simulator exposure). IH
-#   scripts call ih_disc_template() to lift the floor to 0.10 as a bandaid
-#   against the lift-kink instability that produces non-monotone bond
-#   policies near the bottom of the wealth grid in stationary equilibrium.
-LIFECYCLE_WEALTH_MIN = 0.01   # canonical, exposes Path B constrained-corner clamp
-IH_WEALTH_MIN = 0.10          # bandaid for IH outer-loop kink instability
-                              # (see docs/handoff/HANDOFF_IH_LIFT_KINK_STRUCTURAL_FIX.md)
+# wealth_min knobs: lifecycle and infinite-horizon paths use different floors.
+#   The lifecycle solver keeps wealth_min=0.01 (canonical; see the wealth_min
+#   comment further below for why this is load-bearing for the
+#   constrained-corner clamp and for simulator coverage of SCF wealth mass).
+#   The infinite-horizon fixed-point iteration is unstable at that floor: the
+#   EGM lift-to-wealth-grid step produces a kink near the bottom of the grid
+#   that the outer loop amplifies into non-monotone bond policies in
+#   stationary equilibrium. IH scripts therefore call ih_disc_template() to
+#   lift the floor to 0.10, which keeps the kink region off the grid.
+LIFECYCLE_WEALTH_MIN = 0.01   # canonical, exposes the constrained-corner clamp
+IH_WEALTH_MIN = 0.10          # keeps the IH outer loop clear of the lift-kink
+                              # instability near the bottom of the wealth grid
 #
-# state_grid_sizes / state_n_stds: per
-#   docs/scans/DISCRETIZED_VAR_FIDELITY_AUDIT_2026-05-09.md, the prior
-#   (2.0, 2.25, 2.25) bracket excluded ~9.16% of the VAR's stationary mass
-#   onto the truncation corners (per-axis tails 2.4-4.6%). Bumping to
-#   (3.0, 3.0, 3.0) drops joint excluded mass to ~0.81% (per-axis 0.27%)
-#   at zero compute cost (same number of cells, just wider bracketing).
-#   Validated as the canonical setting post-pivot.
+# state_grid_sizes / state_n_stds: a stationary-mass audit of the discretized
+#   VAR showed that a (2.0, 2.25, 2.25) bracket excluded ~9.16% of the VAR's
+#   stationary mass onto the truncation corners (per-axis tails 2.4-4.6%).
+#   Widening to (3.0, 3.0, 3.0) drops joint excluded mass to ~0.81%
+#   (per-axis 0.27%) at zero compute cost (same number of cells, just wider
+#   bracketing).
 #
 # n_state_quad_nodes=(3, 3, 5): K-bump preserved on the y_1 axis (last),
 #   the long-standing bond-return refinement convention (M[xb, y_1] is the
@@ -178,24 +177,25 @@ IH_WEALTH_MIN = 0.10          # bandaid for IH outer-loop kink instability
 # state_lobatto_Z / ret_lobatto_Z = None: prescribed-tails Lobatto removed
 #   on every axis; standard Gauss-Hermite throughout.
 #
-# n_ret_nodes_1d=(4, 4): bumped from (3, 3) per the per-axis quadrature
-#   sensitivity finding (verify/inf_horizon_sweep_axis_bumps).
+# n_ret_nodes_1d=(4, 4): bumped from (3, 3) following a per-axis quadrature
+#   sensitivity sweep on the infinite-horizon benchmark.
 #
-# n_z=11, n_eps_nodes=4, n_eta_nodes=3: validated under the System I
-#   nz / eta-eps sensitivity sweeps (carry over from the legacy canonical).
+# n_z=11, n_eps_nodes=4, n_eta_nodes=3: validated by n_z and eta/eps node
+#   sensitivity sweeps on the income process (which is unchanged across
+#   financial-state specifications).
 #
 # wealth_min: 0.01 AWI (~$540 2019). Lower bound of the wealth grid;
 #   below the smallest real interior W_implied, the constrained-corner
-#   clamp in _lift_to_wealth_grid (Path B, commit e6b5448) sets c=W,
-#   alpha_s=alpha_b=0 — the standard borrowing-constrained corner per
-#   Carroll (2006) / Druedahl & Jorgensen (2017). Previous values
-#   (0.13, 0.05) were a legacy artefact: the constrained branch was
-#   never actually implemented, jnp.interp blended the artificial anchor
-#   with the smallest interior solution, so wealth_min had to stay above
-#   the kink to avoid the meaningless blend region. With the clamp now
-#   in place, wealth_min can drop below typical first-real-W_implied,
-#   exposing the corner to downstream consumers (simulator, EE residuals,
-#   arbitrage diagnostics). f32 spacing safety: 180 log1p-spaced points
+#   clamp in _lift_to_wealth_grid sets c=W, alpha_s=alpha_b=0 — the
+#   standard borrowing-constrained corner per Carroll (2006) / Druedahl &
+#   Jorgensen (2017). Earlier values (0.13, 0.05) predate that clamp: the
+#   constrained branch was not implemented, jnp.interp blended the
+#   artificial anchor with the smallest interior solution, so wealth_min
+#   had to stay above the kink to avoid the meaningless blend region. With
+#   the clamp in place, wealth_min can drop below typical
+#   first-real-W_implied, exposing the corner to downstream consumers
+#   (simulator, EE residuals, arbitrage diagnostics). f32 spacing safety:
+#   180 log1p-spaced points
 #   0.01..750 give min_rel_diff32 = 3.77e-2 (~40,000x above the
 #   8*eps_f32 ~= 9.5e-7 floor); enforced at runtime by
 #   validate_wealth_grid() in precompute.py.
@@ -223,26 +223,24 @@ CANONICAL_DISC = DiscretizationConfig(
 def ih_disc_template() -> DiscretizationConfig:
     """Return CANONICAL_DISC with wealth_min lifted to IH_WEALTH_MIN.
 
-    Bandaid for the infinite-horizon outer-loop lift-kink instability; see
-    docs/handoff/HANDOFF_IH_LIFT_KINK_STRUCTURAL_FIX.md. Inf-horizon scripts
-    should use this rather than CANONICAL_DISC directly until the structural
-    fix lands and the floor can be unified back to LIFECYCLE_WEALTH_MIN.
+    The infinite-horizon fixed-point iteration is unstable at the lifecycle
+    floor (see the wealth_min comments above); inf-horizon scripts should use
+    this template rather than CANONICAL_DISC directly.
     """
     return CANONICAL_DISC._replace(wealth_min=IH_WEALTH_MIN)
 
 
 # ── Numerical solver ────────────────────────────────────────────────────────
-# tol=1e-6: per docs/scans/NEWTON_FAILURE_STRUCTURE_2026-05-08.md, tol=1e-7
-#   was unreachable at high-savings cells where FOC residual scale falls
-#   below fp64 precision relative to tol*scale. Loosening to 1e-6 declares
-#   those structurally-doomed cells as converged without changing actual
-#   policy precision.
-# init_alpha_s=0.85, init_alpha_b=0.44: warm starts at the long-run mean
-#   portfolio under Full-System carryover; revisit after the new VAR's
-#   stationary alphas are characterized.
-# delta_bequest=0.0: drop the luxury-bequest shifter. The pivot baseline
-#   is the un-shifted bequest; the shifter can be dialled back per-run if
-#   the cliff at zero wealth is binding in production.
+# tol=1e-6: tol=1e-7 was unreachable at high-savings cells, where the FOC
+#   residual scale falls below fp64 precision relative to tol*scale.
+#   Loosening to 1e-6 declares those cells converged without changing
+#   actual policy precision.
+# init_alpha_s=0.85, init_alpha_b=0.44: cold-start seeds at the long-run
+#   mean portfolio of the Full System (used at the terminal age and wherever
+#   the backward-age warm start is unavailable).
+# delta_bequest=0.0: no luxury-bequest shifter; the baseline is the
+#   un-shifted bequest. The shifter can be dialled back per-run if the
+#   cliff at zero wealth is binding.
 # gather_precision="f32": fp32 c_corners gather + interpolation; cast back
 #   to fp64 BEFORE FOC / Newton arithmetic. Captures memory-bandwidth
 #   savings without touching policy precision (verified to ~1e-4 relative

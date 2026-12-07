@@ -10,8 +10,8 @@ Usage
 
 Examples
 --------
-    python verify/invalid_cells.py system_iv_full_var_unconstrained_cholesky_grid5x5x5x5_nz11_jax_benchmark
-    python verify/invalid_cells.py saved_runs/system_iv_full_var_..._jax_benchmark
+    python verify/invalid_cells.py lifecycle_real_eh_lambda_0p0
+    python verify/invalid_cells.py saved_runs/lifecycle_real_eh_lambda_0p0
 
 Pass criterion
 --------------
@@ -32,7 +32,6 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any
 
 sys.path.insert(0, ".")
 

@@ -1,8 +1,9 @@
-"""Phase 2 of the real-yields pivot: precompute on 3-axis state.
+"""Precompute on the 3-axis financial state (cape, spr, y_1).
 
-Verifies that build_model + build_precompute work for each real-yields
-system at a tiny config. Does not exercise the solver — that comes in
-Phase 3 / Phase 6.
+Verifies that build_model + build_precompute work for each restricted
+system ("1", "2", "full") at a tiny config. Does not exercise the solver —
+see tests/test_solver_real_yields_foc.py and
+tests/test_real_yields_pivot_smoke.py for that.
 """
 from __future__ import annotations
 
@@ -39,18 +40,16 @@ def _real_dataset_ready(path: Path) -> bool:
 pytestmark = pytest.mark.skipif(
     not _real_dataset_ready(CSV_PATH),
     reason=(
-        "real-yields VAR dataset (cape/spr/y_1/xr/xb) not yet committed at "
+        "requires data/var_dataset.csv with columns cape/spr/y_1/xr/xb at "
         f"{CSV_PATH}"
     ),
 )
 
 
 # Minimal economic calibration. Pulled from configs/_canonical.py but
-# kept inline so the test does not depend on the canonical config that
-# Phase 5 will rewrite.
+# kept inline so the test does not depend on the canonical config.
 # mu_eta2 / mu_eps2 are derived inside `build_model` from the zero-mean
-# constraint E[eta] = E[eps] = 0 (Fix A in
-# docs/scans/INCOME_PIPELINE_REVIEW_2026-05-09.md), so we don't pass them.
+# constraint E[eta] = E[eps] = 0, so we don't pass them.
 _BASE_CONFIG = {
     "beta": 0.96, "gamma": 5.0, "b_bar": 10,
     "start_age": 22, "retire_age": 67, "terminal_age": 99,
@@ -110,8 +109,8 @@ def test_precompute_builds_for_each_system(
     assert tuple(model.state_names) == expected_state_names
     assert tuple(model.ret_names) == ("xr", "xb")
 
-    # Real-yields invariants: rtb axis is gone, y_1 lives on the state grid
-    # as the bill anchor.
+    # Real-yields invariants: no nominal-bill state axis; y_1 lives on the
+    # state grid as the bill anchor.
     assert model.rtb_index_in_state is None
     assert model.y_1_index_in_state is not None
     assert model.state_names[model.y_1_index_in_state] == "y_1"

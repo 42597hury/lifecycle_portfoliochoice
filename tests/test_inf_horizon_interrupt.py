@@ -1,12 +1,12 @@
 """Regression test: run_infinite_horizon_solver must return partial output on
 KeyboardInterrupt so the launcher can call save_policy_bundle.
 
-Pre-fix (2026-05-07 incident): an inf-horizon run was Ctrl-C'd at iter 21/50.
-KeyboardInterrupt unwound past the solver's `return` and past the launcher's
-save_policy_bundle, losing ~70 minutes of compute. Mirror of the lifecycle
-solver's try/except pattern (lifecycle/solver.py:2755).
+Guarantee: a Ctrl-C partway through the fixed-point iteration must not unwind
+past the solver's `return` and past the launcher's save_policy_bundle, which
+would discard every completed iteration. The solver mirrors the try/except
+pattern of the lifecycle solver's ``run_lifecycle_solver``.
 
-Two gates:
+Two tests:
   1. Normal completion — the solver still returns and the bundle still saves.
   2. Synthetic interrupt — a monkey-patched kernel raises KeyboardInterrupt on
      the K-th call; the solver must return partial (C, S, B) of the right
@@ -19,7 +19,6 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
@@ -35,7 +34,7 @@ from lifecycle.policy_io import save_policy_bundle, load_policy_bundle
 def _tiny_model_pc():
     """Smallest config that exercises the inf-horizon kernel on CPU.
 
-    Real-yields pivot: 3-axis state vector (cape, spr, y_1).
+    3-axis financial state vector (cape, spr, y_1).
     """
     disc = DiscretizationConfig(
         n_wealth=10, wealth_min=0.13, wealth_max=200.0,
@@ -56,7 +55,7 @@ def _tiny_model_pc():
 
 
 def _tiny_solver_config():
-    # Mirrors verify/benchmark_inf_horizon.py knobs at minimum cost.
+    # Same solver knobs as the production inf-horizon runs, at minimum cost.
     return SolverConfig(
         wealth_dynamics_spec="ccv_log",
         max_iter=100,
@@ -67,7 +66,7 @@ def _tiny_solver_config():
 
 
 def test_inf_horizon_completes_and_saves_bundle(tmp_path):
-    """Gate 1: normal max_iter exit returns valid (C, S, B) and the bundle
+    """Normal max_iter exit returns valid (C, S, B) and the bundle
     serializes through save_policy_bundle / load_policy_bundle round-trip."""
     model, pc = _tiny_model_pc()
     sc = _tiny_solver_config()
@@ -107,7 +106,7 @@ def test_inf_horizon_completes_and_saves_bundle(tmp_path):
 
 
 def test_inf_horizon_interrupt_returns_partial_bundle(tmp_path, monkeypatch):
-    """Gate 2: KeyboardInterrupt mid-loop must NOT propagate. The solver must
+    """KeyboardInterrupt mid-loop must NOT propagate. The solver must
     return the policies as of the last fully-committed iteration plus a
     diagnostics dict with converged=False, and save_policy_bundle must accept
     the partial output."""

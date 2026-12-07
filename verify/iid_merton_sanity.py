@@ -62,7 +62,6 @@ def main():
     system = prepare_canonical_predictability_system(system="iid")
     vc = system["var_config"]
     ret_idx = list(vc["return_indices"])
-    var_names = list(vc["variable_names"])
     mu_xr = float(vc["z_bar"][ret_idx[0]])
     mu_xb = float(vc["z_bar"][ret_idx[1]])
     Omega_ret = vc["Omega"][np.ix_(ret_idx, ret_idx)]
@@ -118,7 +117,7 @@ def main():
         print(f"  {age:>4d}  {a_s:>9.4f}  {a_b:>9.4f}  {a_bill:>10.4f}", flush=True)
 
     # And at the youngest working age, where human wealth dominates.
-    print(f"\nLifecycle policy at age 22 (youngest), central z, state 0:", flush=True)
+    print("\nLifecycle policy at age 22 (youngest), central z, state 0:", flush=True)
     for w_idx, w_label in [(0, "wmin"), (n_w // 4, "low"), (n_w // 2, "mid"),
                             (-1, "wmax")]:
         a_s = float(S[0, iz, is_, w_idx])

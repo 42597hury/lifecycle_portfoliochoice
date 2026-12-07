@@ -312,7 +312,8 @@ def estimate_restricted_eh_var1_from_csv(
     state_idx = np.asarray(state_indices, dtype=int)
 
     # Pin z_bar to sample mean for all variables except xb, which is 0.
-    z_bar = data.mean(axis=0).to_numpy()
+    # (copy=True: pandas >= 3 returns a read-only view from to_numpy().)
+    z_bar = data.mean(axis=0).to_numpy(copy=True)
     z_bar[xb_idx] = 0.0
 
     # Demean: xb column is raw (subtracted by 0), others centered at sample mean.

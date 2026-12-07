@@ -1,6 +1,6 @@
 # Real Term Premia in Life-Cycle Portfolio Choice
 
-[![CI](https://github.com/42597hury/lifecycle_portfoliochoice/actions/workflows/ci.yml/badge.svg?branch=thesis)](https://github.com/42597hury/lifecycle_portfoliochoice/actions/workflows/ci.yml)
+[![CI](https://github.com/42597hury/lifecycle_portfoliochoice/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/42597hury/lifecycle_portfoliochoice/actions/workflows/ci.yml)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
 ![JAX](https://img.shields.io/badge/solver-JAX-orange)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)

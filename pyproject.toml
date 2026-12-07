@@ -22,7 +22,7 @@ dev = ["pytest", "ruff"]
 
 [project.urls]
 Repository = "https://github.com/42597hury/lifecycle_portfoliochoice"
-Thesis = "https://github.com/42597hury/lifecycle_portfoliochoice/blob/thesis/paper/Ryberg_2026_Real_Term_Premia_in_Life-Cycle_Portfolio_Choice.pdf"
+Thesis = "https://github.com/42597hury/lifecycle_portfoliochoice/blob/main/paper/Ryberg_2026_Real_Term_Premia_in_Life-Cycle_Portfolio_Choice.pdf"
 
 [build-system]
 requires = ["setuptools>=68"]

@@ -184,7 +184,7 @@ Shape: `(N_state,)` — one value per financial state. Uses the real 1-year yiel
 `y_1` and the real term spread `spr = y_10_real - y_1` drawn from the VAR state
 vector (cape, spr, y_1). The annuity factor therefore uses a linearly interpolated
 real term structure, not a flat nominal rate. The choice of discount rate framework
-is not yet finalized (see Section 2.5).
+is described in Section 2.5.
 
 ### 2.3 How Bequest Enters the Solver
 
@@ -791,8 +791,8 @@ dimensions because `Σ w_η · Σ w_ε = 1`. Total weight sums to 1 because:
       (`J_sb = sum(jac_lin * dRp_das * dRp_dab + extra_sb)` with both
       factors entering symmetrically).
 - **Annuity discount rate decision** — The choice of which yield to use
-      in the annuity factor is not yet finalized. See Section 2.5 for the
-      options under consideration and bias analysis.
+      in the annuity factor is described in Section 2.5, together with the
+      alternatives considered and the direction of any bias.
 
 ### 5.3 Mortality
 

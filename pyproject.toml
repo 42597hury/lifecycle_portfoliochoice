@@ -33,6 +33,7 @@ packages = ["lifecycle", "lifecycle.bootstrap", "configs"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]          # make lifecycle/ and configs/ importable however pytest is launched
 norecursedirs = [".git", "saved_runs", "figures", "analysis", "runs", "verify", "docs"]
 addopts = "-q"
 

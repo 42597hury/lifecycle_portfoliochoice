@@ -51,21 +51,29 @@ real bonds (red) and short real bills (green). Faint lines are λ = 0, vivid lin
 
 ## Engineering notes
 
-- **Solver.** Backward induction over 78 ages on a grid of 12×12×12 financial states ×
-  20 persistent-income nodes × 100 wealth points (~270 million Newton cells per solve).
-  Each cell's two portfolio first-order conditions are solved by a Newton iteration with
-  backtracking line search inside `jax.lax.while_loop`; cells are independent, so the
-  age step is `vmap`-ed over the state grid and `pmap`-ed across devices, with chunking
-  to bound GPU memory.
-- **Numerics.** Gauss–Hermite quadrature on Cholesky-orthogonalised VAR innovations,
-  mixture-normal quadrature for the income shocks, fp32 gathers with fp64 arithmetic in
-  the first-order conditions, and a grid-convergence study (appendix) showing the policy
-  has entered its asymptotic regime.
-- **Robustness.** Per-age checkpointing with a configuration hash, interrupt-safe partial
-  bundles, atomic writes, and a regression suite (`tests/`) that pins the zero-mean income
-  constraints, the solver and simulator return formulas, checkpoint resume on interrupt
-  and Newton failure accounting. `verify/` adds Euler-equation residuals, a no-arbitrage
-  check on the discretised return system and solver/simulator parity.
+- **Solver.** Backward induction from age 99 to 22 with the endogenous grid method
+  (Carroll, 2006). At each (age, financial state, income state, savings) cell the two
+  portfolio first-order conditions are solved jointly by Newton–Raphson with a
+  backtracking line search, then the consumption Euler equation is inverted and the
+  endogenous cash-on-hand grid is interpolated back onto the exogenous grid. Cells are
+  independent given the next-period value function, so an age step is `vmap`-ed over the
+  state grid, `jit`-compiled and `pmap`-ed across devices (four H100s for the production
+  runs; ~270 million Newton cells per solve). Long runs checkpoint after every age and
+  write bundles atomically, so an interrupted solve resumes where it stopped.
+- **Discretisation.** The financial state (cape, spr, y₁) lives on a 12×12×12
+  tensor-product grid built from the Cholesky factor of the VAR's stationary covariance,
+  covering ~99% of its mass; VAR innovations are integrated with a tensor-product
+  Gauss–Hermite rule on the orthogonalised shocks. Persistent income uses 20 evenly spaced
+  nodes, and the mixture-normal income shocks use quadrature rules matched to their
+  mixture densities. Wealth uses 100 points. The appendix grid-convergence study
+  (7³ → 12³ states) shows the policy settling into its asymptotic regime.
+- **Validation.** `tests/` pins the zero-mean constraints of the income process, the return
+  formulas shared by solver and simulator, checkpoint resume and the Newton failure
+  accounting. `verify/` evaluates Euler-equation residuals along simulated paths, checks
+  that the quadrature discretisation of the return system creates no spurious arbitrage
+  (which an unconstrained investor would exploit), confirms that the iid model recovers
+  the myopic Merton allocation at high wealth late in retirement, and verifies
+  solver/simulator parity under the Campbell–Viceira log-portfolio approximation.
 - **Reproducibility.** Every figure and table in the thesis maps to a script
   ([REPRODUCING.md](REPRODUCING.md)); figure scripts read saved policy bundles and never
   re-solve, so they run on a laptop in minutes.

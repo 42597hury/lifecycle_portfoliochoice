@@ -44,10 +44,11 @@ copied verbatim from Table 2 of the cited bulletin.
   are not flat.
 - **Missing concepts.** SCF net worth excludes the present value of Social Security
   and DB pension claims. Catherine (2025) and most lifecycle papers reporting wealth
-  alongside SCF do the same; if your model treats Social Security as a separate
-  income stream, the comparison is consistent.
-- **Income normalization.** If your model expresses wealth in units of mean labor
-  earnings (Catherine 2025 convention), divide by an appropriate denominator —
+  alongside SCF do the same; the model here treats Social Security as a separate
+  income stream, so the comparison is consistent.
+- **Income normalization.** The model expresses wealth in units of the average
+  wage index (Catherine 2025 convention); to compare with SCF dollars, divide by an
+  appropriate denominator —
   e.g. 2022 mean household labor income from SCF Table 1 (= $141.4k) or median
   household income from CPS (= $74.6k in 2022). The choice changes W substantially.
 

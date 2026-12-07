@@ -727,10 +727,9 @@ Checked items, with a short note where relevant.
       the true (concave-in-`z` after-tax income) function. All such
       overshoots vanish once income is evaluated pointwise from
       continuous `z_next`.
-- **Labour income ↔ return covariance** — deferred. The `z` process
+- **Labour income ↔ return covariance** — not modelled. The `z` process
       could in principle correlate with financial returns through the VAR
       structure (`Sigma_rs`), giving human capital a stock- or bond-like
-      character that affects optimal portfolios. Decision pushed to after
-      returns and state variables have been validated independently; not
-      pursued in the thesis.
+      character that affects optimal portfolios. In the thesis the income
+      shocks and the VAR innovations are independent.
 

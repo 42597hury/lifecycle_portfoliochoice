@@ -241,27 +241,28 @@ Following Catherine (2025):
 - β discounts both alive and dead branches equally
 - Annuity factor uses the current-period state `annuity_factors[i_s]`, not the
   next-period state — matches Catherine's subscript r_{ft}. The specific yield
-  used as the discount rate is not yet finalized (see Section 2.5)
+  used as the discount rate is described in Section 2.5
 
-### 2.5 Open Question — Annuity Discount Rate
+### 2.5 Annuity Discount Rate
 
 The annuity factor uses a linearly interpolated real term structure:
 `A = Σ_{k=1}^{b_bar} (1 + y(k))^{-k}` where `y(k) = y_1 + spr*(k-1)/(b_bar-1)`,
 with `y_1` the real 1-year yield (the VAR state variable that also anchors the bill
 rate) and `spr = y_10_real - y_1` the real 10yr-minus-1yr spread (another VAR state
 variable). This is consistent with the real-yield construction and produces a term structure
-that spans from `y_1` at k=1 to `y_1 + spr` at k=b_bar. This choice is **not yet settled**.
+that spans from `y_1` at k=1 to `y_1 + spr` at k=b_bar. This is the specification used
+in the thesis (eq. 3).
 
-Catherine's paper uses zero-coupon bond prices P_{kt} for each maturity k
-(eq. 22), but his model has zero term premium, making any single-rate
-approximation exact. Our model does NOT have zero term premium (the VAR allows
+Catherine (2025) uses zero-coupon bond prices P_{kt} for each maturity k
+(eq. 22), but that model has zero term premium, making any single-rate
+approximation exact. This model does not have zero term premium (the VAR allows
 a spread between the bill rate and 10-year yield), so the choice of discount
 rate matters.
 
-**Options under consideration:**
-1. **Linearly interpolated real term structure** (current implementation) —
-   uses the VAR state variables directly; internally consistent with the real-yields
-   pivot but is an approximation of the true zero-coupon strip
+**Alternatives considered during development:**
+1. **Linearly interpolated real term structure** (the implementation) —
+   uses the VAR state variables directly and is internally consistent with the
+   real-yield construction, but approximates the true zero-coupon strip
 2. **Bill rate** — risk-free discounting, but ignores the term premium the
    heir would earn on longer-duration assets
 3. **Duration-matched blend** — weight between bill and bond rates to match
@@ -271,13 +272,12 @@ rate matters.
    maturity k. Most faithful to Catherine eq. 22 but requires constructing
    a term structure from the state variables
 
-**Direction of bias under current implementation:** If the interpolated real
+**Direction of bias:** If the interpolated real
 yield overstates the appropriate discount rate, then A is too small → C̄ = W/A too
 large → bequest value overstated. The direction of bias relative to the full
 zero-coupon strip depends on the shape of the real yield curve at each state.
 
-This decision is deferred until returns validation is complete, at which point
-the magnitude of the bias can be quantified across the VAR state grid.
+Quantifying this bias across the VAR state grid is left for future work.
 
 ---
 
@@ -691,13 +691,12 @@ dimensions because `Σ w_η · Σ w_ε = 1`. Total weight sums to 1 because:
 
 ### 5.2 Bequest Utility
 
-> **Status note (post-shift):** the audit items below were performed against
-> the *unshifted* CRRA-with-clamp specification. The bequest has since moved
-> to the De Nardi (2004) shifted form `b̄·(W/A + δ)^{1-γ}/(1-γ)` to remove the
-> bankruptcy-boundary discontinuity. The structural arguments (annuity-factor
-> indexing, b̄=10, MU = derivative of level, second-derivative formula in the
-> Jacobian, identity check vs. solver) still hold with `W/A` replaced by
-> `W/A + δ`; the `delta → 0` limit recovers the originally audited code path.
+> **Note.** The checks below were performed against the unshifted CRRA bequest.
+> The implementation also supports the De Nardi (2004) shifted form
+> `b̄·(W/A + δ)^{1-γ}/(1-γ)` (`delta_bequest`); the thesis uses δ = 0. The
+> arguments (annuity-factor indexing, b̄=10, marginal utility as the derivative of
+> the level, the second-derivative formula in the Jacobian, the identity check
+> against the solver) carry over with `W/A` replaced by `W/A + δ`.
 
 - **Functional forms match Catherine (2025) eqs. 21–22** —
       `bequest_utility` ([model.py:343](model.py#L343)):
